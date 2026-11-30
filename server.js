@@ -25,6 +25,7 @@ const {
   APOLLO_CODEX_INPUT_BUDGET_CHARS,
   CODEX_DS_AI_HUB,
   CODEX_DESIGN_SYSTEM,
+  CODEX_ABM_PATTERNS,
   APOLLO_CODEX_SKILL_NAME,
   APOLLO_CODEX_SKILL_REQUIRED_VERSION,
   APOLLO_CODEX_REPORT_STRATEGY,
@@ -218,6 +219,7 @@ const {
   normalizeDialogueHistory,
   extractDialogueQuestion,
   buildCodexDialoguePrompt,
+  dialogueUsesAbmRules,
   extractLangflowText,
   collectTextCandidates,
   isUsableAgentText,
@@ -250,6 +252,7 @@ const { bindManagedProxyLifetime } = require('./src/proxy-lifecycle');
 const {
   resolveKnowledgeRoot,
   assertCompleteKnowledgeRoot,
+  inspectAbmPatternKnowledge,
 } = require('./src/knowledge-root');
 const {
   selectedCliProvider,
@@ -272,8 +275,12 @@ const {
 } = require('./src/generation/semantic-index');
 let dispatcher;
 let activeCodexRuns = 0;
+let activeTaskPassportRuns = 0;
+let activeDialogue = null;
+let activeReadOnlyRequests = 0;
 let namingRuns = null;
 let figmaAuditRuntime = null;
+let patternAuditRuntime = null;
 let activeGenerationCodexRuns = 0;
 let contractKnowledgeCache = null;
 let dsAiHubKnowledgeCache = null;
@@ -307,11 +314,14 @@ app.use((req, res, next) => {
 app.use((req, res, next) => {
   if (req.path === '/health' || req.path.startsWith('/code-update/')) return next();
   activeApiRequests += 1;
+  const readOnlyRequest = req.method === 'POST' && req.path === '/analyze' || req.path.startsWith('/skills/task-passport/runs');
+  if (readOnlyRequest) activeReadOnlyRequests++;
   let released = false;
   const release = () => {
     if (released) return;
     released = true;
     activeApiRequests = Math.max(0, activeApiRequests - 1);
+    if (readOnlyRequest) activeReadOnlyRequests--;
   };
   res.once('finish', release);
   res.once('close', release);
@@ -320,12 +330,12 @@ app.use((req, res, next) => {
 require('./src/code-release/maintenance').createMaintenance({key:proxyControlKey,
   launchId:process.env.APOLLO_CODE_RELEASE_ID,
   busy:async()=>{
-    const generationBusy=(await Promise.all([landingRuntime,figmaAuditRuntime].map(r=>r?.isBusy() || false))).some(Boolean);
-    return activeApiRequests>0 || activeCodexRuns>0 || activeGenerationCodexRuns>0 || generationBusy || (Boolean(namingRuns?.busy()) || Boolean(figmaAuditRuntime?.isBusy()));
+    const generationBusy=(await Promise.all([landingRuntime,figmaAuditRuntime,patternAuditRuntime].map(r=>r?.isBusy() || false))).some(Boolean);
+    return activeApiRequests>0 || Boolean(activeDialogue) || activeCodexRuns>0 || activeTaskPassportRuns>0 || activeGenerationCodexRuns>0 || generationBusy || (Boolean(namingRuns?.busy()) || (Boolean(figmaAuditRuntime?.isBusy()) || Boolean(patternAuditRuntime?.isBusy())));
   }}).mount(app);
 delete process.env.APOLLO_CODE_UPDATE_KEY;
 installStyleTokenCatalogParser(app);
-require('./src/audit-data/service').mountAuditDataRoutes(app,{designSystemRoot:CODEX_DESIGN_SYSTEM});
+require('./src/audit-data/service').mountAuditDataRoutes(app,{designSystemRoot:CODEX_DESIGN_SYSTEM,legacyComponentsFile:process.env.APOLLO_LEGACY_COMPONENTS_FILE});
 app.use(express.json({ limit: '30mb', strict: false }));
 app.use(tokenJournal.middleware);
 tokenJournalApi.mountJournalRoutes(app, tokenJournal);
@@ -718,6 +728,7 @@ async function callCodexContractExplanation(
   if (activeCodexRuns >= 1) {
     const error = new Error('AI-агент уже обрабатывает другой запрос Apollo.');
     error.status = 429;
+    error.code = 'APOLLO_AGENT_BUSY';
     throw error;
   }
   if (path.isAbsolute(CLI_AGENT_BIN) && !fs.existsSync(CLI_AGENT_BIN)) {
@@ -861,22 +872,41 @@ async function callCodexContractExplanation(
   }
 }
 
-async function callCodexDialogue(inputValue) {
+const { buildAbmDialoguePrompt } = require('./src/reports/ABM-messages');
+const { buildAbmKnowledgePacket } = require('./src/reports/ABM-retrieval');
+const { ABM_RESPONSE_SCHEMA, renderAbmResponse } = require('./src/reports/ABM-response');
+// Keep an explicit library choice after the bounded client history drops its first turn.
+const {normalizeAbmDialogue}=require('./src/reports/ABM-dialogue-context');
+const dialogueLibraryBySession = new Map();
+
+async function callCodexDialogue(inputValue, { onKnowledge, onAnswerBlocks, signal } = {}) {
   const question = extractDialogueQuestion(inputValue);
   if (!question) {
     const err = new Error('Codex dialogue requires a non-empty question.');
     err.status = 400;
     throw err;
   }
-  if (activeCodexRuns >= 1) {
-    const err = new Error('AI-агент уже обрабатывает другой запрос Apollo.');
-    err.status = 429;
-    throw err;
-  }
 
   // Dialogue reads Proxy-owned knowledge in its disposable request directory.
-  // Validator workspace, skills and output schemas are not used by this route.
+  // ABM supplies a source-bounded packet; AB retains its existing reader workflow.
   inspectActiveApolloKnowledge();
+  const abm = dialogueUsesAbmRules(question, inputValue.dialogue, dialogueLibraryBySession.get(inputValue.session_id) || false, inputValue.dialoguePlatform)
+    ? inspectAbmPatternKnowledge(CODEX_ABM_PATTERNS) : null;
+  const history = abm ? normalizeAbmDialogue(inputValue.dialogue) : normalizeDialogueHistory(inputValue.dialogue);
+  const packet = abm ? buildAbmKnowledgePacket(abm, question, history) : null;
+  const publishKnowledge=()=>onKnowledge?.({ contentVersion: (abm.source==='ds-ai-hub-abm'?'abm-hub-':'abm-local-') + abm.contentSha256.slice(0, 16), sourceCommits: {}, patternCount: abm.patternCount, guideCount: abm.guideCount, source: abm.source });
+  const rememberLibrary=()=>{
+    if (!inputValue.session_id)return;
+    dialogueLibraryBySession.delete(inputValue.session_id);
+    dialogueLibraryBySession.set(inputValue.session_id, Boolean(abm));
+    if (dialogueLibraryBySession.size > 256) dialogueLibraryBySession.delete(dialogueLibraryBySession.keys().next().value);
+  };
+  if(packet&&!packet.rules.length) {
+    publishKnowledge();rememberLibrary();
+    console.info('[Apollo][ABM] skipped agent',{reason:'NO_SEARCH_CANDIDATES',guideOnly:packet.guideOnly});
+    return renderAbmResponse({answers:[{question,kind:'not_found',evidence:[]}]},abm.root,question,packet,
+      {onDiagnostic:event=>console.info('[Apollo][ABM] response',event),onBlocks:onAnswerBlocks});
+  }
   if (path.isAbsolute(CLI_AGENT_BIN) && !fs.existsSync(CLI_AGENT_BIN)) {
     const error = new Error(
       `${CLI_PROVIDER} CLI does not exist: ${CLI_AGENT_BIN}`
@@ -884,14 +914,15 @@ async function callCodexDialogue(inputValue) {
     error.status = 503;
     throw error;
   }
+
   const runDirectory = await fsp.mkdtemp(
     path.join(os.tmpdir(), 'apollo-codex-dialogue-')
   );
   const outputPath = path.join(runDirectory, 'response.md');
-  const knowledgeRoot =
+  const knowledgeRoot = abm?.root || (
     APOLLO_CODEX_KNOWLEDGE_SOURCE === 'design-system_ab'
       ? CODEX_DESIGN_SYSTEM
-      : CODEX_DS_AI_HUB;
+      : CODEX_DS_AI_HUB);
   const args = [
     'exec',
     '--json',
@@ -903,42 +934,76 @@ async function callCodexDialogue(inputValue) {
     '--skip-git-repo-check',
     '--cd',
     runDirectory,
-    '--add-dir',
-    knowledgeRoot,
+    ...(abm ? [] : ['--add-dir', knowledgeRoot]),
     '--output-last-message',
     outputPath,
   ];
+  for (const setting of ['features.skip_host_skill_discovery=true',
+    'features.skill_search=false', 'skills.include_instructions=false', 'skills.bundled.enabled=false',
+    'features.apps=false', 'features.plugins=false', 'features.remote_plugin=false',
+    'features.multi_agent=false', 'project_doc_max_bytes=0', 'web_search="disabled"']) args.push('-c', setting);
+  if (abm) {
+    args.push('-c', 'features.shell_tool=false');
+    const schemaPath = path.join(runDirectory, 'abm-response.schema.json');
+    await fsp.writeFile(schemaPath, JSON.stringify(ABM_RESPONSE_SCHEMA));
+    args.push('--output-schema', schemaPath);
+  }
   if (AGENT_MODEL) args.push('--model', AGENT_MODEL);
   args.push('-');
-  const prompt = buildCodexDialoguePrompt(
-    question,
-    inputValue.dialogue,
-    APOLLO_CODEX_KNOWLEDGE_SOURCE
-  );
+  const prompt = abm
+    ? buildAbmDialoguePrompt(question, history, packet)
+    : buildCodexDialoguePrompt(question, inputValue.dialogue, APOLLO_CODEX_KNOWLEDGE_SOURCE);
 
-  activeCodexRuns += 1;
   try {
-    const result = await runCodexProcess(
-      args,
-      prompt,
-      outputPath,
-      null,
-      'reading_design_system',
-      {
-        mode: 'dialogue',
-        model: AGENT_MODEL || null,
-        workingDirectory: runDirectory,
-      },
-      'text'
-    );
+    let agentResult;
+    const retryDelays = [250, 750, 1500];
+    for (let attempt = 0; ; attempt += 1) {
+      let turnStarted = false;
+      try {
+        agentResult = await runCodexProcess(
+          args,
+          prompt,
+          outputPath,
+          null,
+          'reading_design_system',
+          {
+            mode: 'dialogue',
+            dataOnly: Boolean(abm),
+            model: AGENT_MODEL || null,
+            workingDirectory: runDirectory,
+            signal,
+            onEvent(event) { if (event?.type === 'turn.started') turnStarted = true; },
+          },
+          abm ? 'json' : 'text'
+        );
+        break;
+      } catch (error) {
+        if (signal?.aborted || error?.code !== 'CODEX_PROCESS_FAILED' || turnStarted || attempt >= retryDelays.length) throw error;
+        console.warn('[Apollo][codex] retrying dialogue after early process failure', {
+          attempt: attempt + 2,
+          maxAttempts: retryDelays.length + 1,
+        });
+        await fsp.rm(outputPath, { force: true });
+        await require('node:timers/promises').setTimeout(retryDelays[attempt], undefined, { signal });
+      }
+    }
+    if (abm) {
+      const current = inspectAbmPatternKnowledge(CODEX_ABM_PATTERNS);
+      if (current.root !== abm.root || current.contentSha256 !== abm.contentSha256) {
+        throw Object.assign(new Error('Паттерны АБМ изменились во время ответа. Повторите запрос.'), { code: 'ABM_KNOWLEDGE_CHANGED', status: 503 });
+      }
+      publishKnowledge();
+    }
+    const result = abm ? renderAbmResponse(agentResult, abm.root, question, packet, { onDiagnostic: event => console.info('[Apollo][ABM] response', event), onBlocks: onAnswerBlocks }) : agentResult;
+    rememberLibrary();
     console.info('[Apollo][codex] dialogue completed', {
-      knowledgeSource: APOLLO_CODEX_KNOWLEDGE_SOURCE,
-      knowledgeRelease: APOLLO_KNOWLEDGE_RELEASE,
+      knowledgeSource: abm ? abm.source : APOLLO_CODEX_KNOWLEDGE_SOURCE,
+      knowledgeRelease: abm ? null : APOLLO_KNOWLEDGE_RELEASE,
       responseChars: result.length,
+      ...(packet ? { retrieval: { rules: packet.rules.length, indexedRules: packet.indexedRules, packetChars: packet.chars, promptChars: prompt.length, coverageLimited: packet.coverageLimited, ...packet.diagnostics } } : {}),
     });
     return result;
   } finally {
-    activeCodexRuns = Math.max(0, activeCodexRuns - 1);
     await fsp.rm(runDirectory, { recursive: true, force: true });
   }
 }
@@ -1021,6 +1086,17 @@ const openRouter = require('./src/skills/ux-writer/openrouter');
 const openRouterApproval = openRouterEnabled ? openRouter.createApproval(proxyControlKey) : null;
 let openRouterFailure = null;
 if (openRouterApproval) app.post('/ux-writer/openrouter/approval', openRouterApproval.respond);
+require('./src/skills/task-passport').mount(app, {
+  approval: openRouterApproval,
+  journal: tokenJournal,
+  enter() {
+    if (activeTaskPassportRuns) return null;
+    activeTaskPassportRuns++;
+    openRouterFailure = null;
+    return () => { activeTaskPassportRuns--; };
+  },
+  onFailure(failure) { openRouterFailure = failure; },
+});
 
 async function callOpenRouterTextReview(payload, onProgress, options) {
   emitCodexProgress(onProgress, 'checking_skill');
@@ -1493,7 +1569,15 @@ function publicCodexRun(run) {
 }
 
 app.get('/health', async (req, res) => {
-  const asyncGenerationBusy = (await Promise.all([landingRuntime,figmaAuditRuntime].map(runtime => runtime?.isBusy() || false))).some(Boolean);
+  let abmKnowledge=null;
+  if(CODEX_ABM_PATTERNS) {
+    try {
+      const source=inspectAbmPatternKnowledge(CODEX_ABM_PATTERNS);
+      abmKnowledge={ready:true,source:source.source,patternCount:source.patternCount,guideCount:source.guideCount,
+        contentVersion:(source.source==='ds-ai-hub-abm'?'abm-hub-':'abm-local-')+source.contentSha256.slice(0,16)};
+    } catch(error) { abmKnowledge={ready:false,error:error.code||'ABM_KNOWLEDGE_UNAVAILABLE'}; }
+  }
+  const asyncGenerationBusy = (await Promise.all([landingRuntime,figmaAuditRuntime,patternAuditRuntime].map(runtime => runtime?.isBusy() || false))).some(Boolean);
   let skill;
   let knowledge;
   try {
@@ -1528,6 +1612,10 @@ app.get('/health', async (req, res) => {
   res.json({
     ok: true,
     activeRequests: activeApiRequests,
+    capabilities: { dialoguePlatformRouting: true, parallelDialogue: true },
+    dialogue: { busy: Boolean(activeDialogue), cancelScope: 'server-request' },
+    taskPassport: { busy: activeTaskPassportRuns > 0 },
+    abmKnowledge,
     compatibility: require('./src/client-compatibility').readClientCompatibility(),
     knowledgeRelease: APOLLO_KNOWLEDGE_RELEASE,
     ...(openRouterApproval ? { openRouterEnabled: true, openRouterApproval: openRouterApproval.current, openRouterFailure } : {}),
@@ -1542,13 +1630,13 @@ app.get('/health', async (req, res) => {
       provider: CLI_PROVIDER,
       model: AGENT_MODEL || null,
       configured: Boolean(CLI_PROVIDER === 'alfagen' ? APOLLO_AGENT_URL : CLI_AGENT_BIN),
-      busy: activeCodexRuns > 0 || activeGenerationCodexRuns > 0 || asyncGenerationBusy || (Boolean(namingRuns?.busy()) || Boolean(figmaAuditRuntime?.isBusy())),
+      busy: Boolean(activeDialogue) || activeCodexRuns > 0 || activeTaskPassportRuns > 0 || activeGenerationCodexRuns > 0 || asyncGenerationBusy || (Boolean(namingRuns?.busy()) || (Boolean(figmaAuditRuntime?.isBusy()) || Boolean(patternAuditRuntime?.isBusy()))),
     },
     codex: {
       provider: CLI_PROVIDER,
       model: AGENT_MODEL || null,
       configured: Boolean(CLI_AGENT_BIN),
-      busy: activeCodexRuns > 0 || (Boolean(namingRuns?.busy()) || Boolean(figmaAuditRuntime?.isBusy())),
+      busy: Boolean(activeDialogue) || activeCodexRuns > 0 || (Boolean(namingRuns?.busy()) || (Boolean(figmaAuditRuntime?.isBusy()) || Boolean(patternAuditRuntime?.isBusy()))),
       reportStrategy: APOLLO_CODEX_REPORT_STRATEGY,
       knowledgeSource: APOLLO_CODEX_KNOWLEDGE_SOURCE,
       skill,
@@ -1582,7 +1670,8 @@ namingRuns=require('./src/skills/layer-names').mountLayerNameRoutes(app,{
 });
 require('./src/landing/retired').mountRetiredGenerationRoutes(app);
 const landingRuntime=require('./src/landing/runtime').mountConfiguredLandingRoutes(app,{provider:CLI_PROVIDER,binary:CLI_AGENT_BIN,model:AGENT_MODEL,environment:buildCodexEnvironment(),releaseRoot:process.env.APOLLO_RELEASE_ROOT,runtimeRoot:process.env.APOLLO_PROJECT_ROOT});
-figmaAuditRuntime=require('./src/figma-audit/runtime').mountConfiguredAuditRoutes(app,{provider:CLI_PROVIDER,binary:CLI_AGENT_BIN,model:AGENT_MODEL,environment:buildCodexEnvironment(),releaseRoot:process.env.APOLLO_RELEASE_ROOT,runtimeRoot:process.env.APOLLO_PROJECT_ROOT,isUnavailable:()=>activeApiRequests>1||activeCodexRuns>0||activeGenerationCodexRuns>0||Boolean(namingRuns?.busy())||landingRuntime.isBusy()});
+figmaAuditRuntime=require('./src/figma-audit/runtime').mountConfiguredAuditRoutes(app,{provider:CLI_PROVIDER,binary:CLI_AGENT_BIN,model:AGENT_MODEL,environment:buildCodexEnvironment(),releaseRoot:process.env.APOLLO_RELEASE_ROOT,runtimeRoot:process.env.APOLLO_PROJECT_ROOT,isUnavailable:()=>activeApiRequests-activeReadOnlyRequests>1||activeCodexRuns>0||activeGenerationCodexRuns>0||Boolean(namingRuns?.busy())||landingRuntime.isBusy()||Boolean(patternAuditRuntime?.isBusy())});
+patternAuditRuntime=require('./src/pattern-audit/runtime').mountConfiguredPatternRoutes(app,{provider:CLI_PROVIDER,binary:CLI_AGENT_BIN,model:AGENT_MODEL,environment:buildCodexEnvironment(),releaseRoot:process.env.APOLLO_RELEASE_ROOT,runtimeRoot:process.env.APOLLO_PROJECT_ROOT,isUnavailable:()=>activeApiRequests-activeReadOnlyRequests>1||activeCodexRuns>0||activeGenerationCodexRuns>0||Boolean(namingRuns?.busy())||landingRuntime.isBusy()||Boolean(figmaAuditRuntime?.isBusy())});
 const styleTokenCatalogProvider=mountStyleTokenCatalogRoutes(app, {
   designSystemRoot: CODEX_DESIGN_SYSTEM,
   knowledgeRelease: APOLLO_KNOWLEDGE_RELEASE,
@@ -1740,13 +1829,17 @@ app.get('/v1/analyze/codex/runs/:runId/input', (req, res) => {
   res.type('application/json').send(run.agentInput);
 });
 
+const {withAskTokenUsage}=require('./src/reports/ask-token-usage');
 app.post('/analyze', async (req, res) => {
+  const reply=value=>res.json(withAskTokenUsage(value,tokenJournal.snapshotUsage(),process.env.APOLLO_ASK_SHOW_TOKEN_USAGE==='1'));
+  let dialogueController, onDialogueClose;
   try {
     const payload = req.body ?? {};
     const inputValue = normalizeInput(payload);
 
     if (!inputValue || !inputValue.text) {
-      res.status(400).json({
+      res.status(400);
+      reply({
         success: false,
         error:
           'Empty input. Send a string, { text: "..." }, or { report: {...} }.',
@@ -1756,20 +1849,33 @@ app.post('/analyze', async (req, res) => {
 
     // The historical codex wire alias follows the desktop agent selection.
     const provider = inputValue.source === 'codex' ? CLI_PROVIDER : 'alfagen';
+    if (['iOS', 'Android'].includes(inputValue.dialoguePlatform)
+      && !dialogueUsesAbmRules(extractDialogueQuestion(inputValue), [], true)) {
+      reply({ success: true,
+        result: 'Сейчас выбран поиск по паттернам АБМ. Чтобы задать вопрос по АБ, выбери Desktop или MobileWeb в переключателе сверху.',
+        source: inputValue.source, provider, model: null, knowledgeRelease: null,
+        dialogueLibrary: 'abm', responseKind: 'library-selection-notice' });
+      return;
+    }
+    if (activeDialogue) throw Object.assign(new Error('В чате уже выполняется запрос Apollo.'), {status: 429, code: 'APOLLO_AGENT_BUSY'});
+    dialogueController = new AbortController();
+    activeDialogue = dialogueController;
+    onDialogueClose = () => { if (!res.writableEnded) dialogueController.abort(); };
+    res.once('close', onDialogueClose);
     let result;
+    let localKnowledge;
+    let answerBlocks;
     if (provider === 'alfagen') {
-      if (activeCodexRuns > 0) throw Object.assign(new Error('AI-агент уже обрабатывает другой запрос Apollo.'), {status: 429});
-      activeCodexRuns++;
-      const controller = new AbortController();
-      const onClose = () => { if (!res.writableEnded) controller.abort(); };
-      res.once('close', onClose);
+      if (['iOS', 'Android'].includes(inputValue.dialoguePlatform))
+        throw Object.assign(new Error('Для ответов по паттернам АБМ выбери Codex или Claude в «О прокси». AlfaGen пока не поддерживает этот режим.'),
+          { status: 503, code: 'ABM_PROVIDER_UNSUPPORTED' });
       const tracked = tokenJournal.call({ provider: 'alfagen' });
       let failure;
-      try { result = await callApolloAgentForFinalText(inputValue, AbortSignal.any([controller.signal, AbortSignal.timeout(CODEX_MAX_RUNTIME_MS)])); }
+      try { result = await callApolloAgentForFinalText(inputValue, AbortSignal.any([dialogueController.signal, AbortSignal.timeout(CODEX_MAX_RUNTIME_MS)])); }
       catch (error) { failure = error; throw error; }
-      finally { tracked.end(failure); activeCodexRuns--; res.removeListener('close', onClose); }
+      finally { tracked.end(failure); }
     } else {
-      result = await callCodexDialogue(inputValue);
+      result = await callCodexDialogue(inputValue, { signal: dialogueController.signal, onKnowledge: value => { localKnowledge = value; }, onAnswerBlocks: value => { answerBlocks = value; } });
     }
     if (typeof result !== 'string' || !result.trim()) {
       throw Object.assign(new Error('AlfaGen вернул пустой ответ.'), {status: 502});
@@ -1779,21 +1885,31 @@ app.post('/analyze', async (req, res) => {
       throw buildHtmlResponseError('text/html', result);
     }
 
-    res.json({
+    reply({
       success: true,
       result,
       source: inputValue.source,
       provider,
       model: provider === 'alfagen' ? null : AGENT_MODEL || null,
-      knowledgeRelease: provider === 'alfagen' ? null : APOLLO_KNOWLEDGE_RELEASE,
+      knowledgeRelease: provider === 'alfagen' ? null : localKnowledge || APOLLO_KNOWLEDGE_RELEASE,
+      ...(answerBlocks ? { answerBlocks } : {}),
+      ...(inputValue.dialoguePlatform !== undefined ? { dialogueLibrary: ['iOS', 'Android'].includes(inputValue.dialoguePlatform) ? 'abm' : 'ab' } : {}),
     });
   } catch (err) {
-    res.status(err.status || 500).json({
+    if (res.destroyed || res.writableEnded) return;
+    res.status(err.status || 500);
+    reply({
       success: false,
       error: err.message || 'Apollo agent error',
+      code: err.code || null,
       details: err.details || null,
       status: err.status || null,
     });
+  } finally {
+    if (dialogueController) {
+      res.removeListener('close', onDialogueClose);
+      if (activeDialogue === dialogueController) activeDialogue = null;
+    }
   }
 });
 
