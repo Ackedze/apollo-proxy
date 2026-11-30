@@ -1681,3 +1681,52 @@ proposal to classify a recorded True plus missing property as unknown.
 Earlier recommendations permitting old components do not exempt the agreed
 families from migration findings. Rare pre-iOS-26 examples are handled manually.
 These review files are candidates for a managed release, not activated data.
+
+## Локальный стенд Glassur
+
+`node scripts/start-glassur-dev.cjs` запускает текущий checkout на
+`http://localhost:3002`. Launcher проверяет свободный порт и не останавливает
+чужой процесс. Для остановки запущенного в терминале стенда — Ctrl+C.
+
+Состояние, история, статистика, агентский workspace и отдельное хранилище данных
+находятся в `.local/glassur/` этого checkout. Репозиторный validator skill
+устанавливается только в тестовый workspace. Пользовательские .env, история и
+учётные данные рабочей установки не копируются.
+
+При первой инициализации берутся совместимый portable runtime и текущий
+принятый пакет данных собственной установки ApolloProxyControl; штатный
+`git-data-cli.js run` проверяет совместимость и создаёт независимое хранилище.
+Обычная установка не переключается. Runtime читается из установленной поставки;
+это отдельная Proxy, а не сборка изменённого Apollo runtime из исходников.
+Для собственной поставки доступны `APOLLO_GLASSUR_RUNTIME_ROOT` и
+`APOLLO_GLASSUR_SEED_ROOT`. Новому компьютеру нужна совместимая поставка.
+
+Тестовый плагин: `npm run build:glassur` в `projects/Apollo`, импорт
+`projects/Apollo/dist/glassur/manifest.json`. HTTP health/контракты не являются
+проверкой ответа модели или ручной приёмкой миграций в Figma.
+
+
+## Тестовая миграция Liquid Glass
+
+Лаунчер `scripts/start-glassur-dev.cjs` включает на порту 3002 дополнение
+`src/audit-data/policies/liquid-glass-migration.json` через
+`APOLLO_LIQUID_GLASS_MIGRATION_FILE`. Маршрут `legacy-components` выдаёт в одном
+реестре `scope` и `migration.catalog`, привязанные к принятому compact-index
+и включённые в `registryId`. Имена, свойства вариантов и fileKey повторно
+используются из индекса; дополнение содержит выбранные соответствия, недостающие
+props/зависимости и настройки переноса. Смена ревизии, отсутствие цели и конфликт
+принадлежности варианта приводят к отказу, без локального fallback в Apollo.
+Стартовые UI-варианты Glassur и библиотечные defaults хранятся раздельно.
+Без настройки дополнения прежний ответ маршрута остаётся совместимым.
+Проверка: `node --test test/liquid-glass-migration.test.js test/audit-data-compact-index.test.js`.
+
+
+В тестовой поставке Glassur BlurFooter объявлен в `migration.catalog.patterns`
+как паттерн редактируемого фрейма. Это не запись components и не отсутствующее
+библиотечное семейство: структурная цель и оформление Light/Dark включены в
+registryId вместе с реестром. Ссылка на эталон Dark находится в `reference.dark`.
+Коллекции и режимы переноса темы выдаются в `migration.catalog.appearance`.
+
+Дополнение Liquid Glass передаёт `catalog.tabbarRules`: соответствия пресетов, ключи исходного TabBar и выбранной вкладки, целевое семейство и исключения вкладок. Изменение этих данных меняет общий `registryId`; локальных исключений в Apollo нет.
+
+Общий `scope` исключений и правил имён выдаётся базовым компилятором реестра, даже когда карта замен отключена. Он берётся из того же файла политики, что и `migration.catalog.scope`, и входит в `registryId`. Это сохраняет правила существующего детектора при поэтапном обновлении Proxy и Apollo.
