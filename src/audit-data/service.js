@@ -14,7 +14,7 @@ function mountAuditDataRoutes(app,{designSystemRoot,knowledgeRoot,legacyComponen
  };
  app.get('/v1/audit-data/manifest',route(()=>reader.manifest()));
  app.get('/v1/audit-data/compact-index',route(()=>reader.compactIndex(),(res,bytes)=>{res.set('Content-Type','application/json; charset=utf-8');res.send(bytes);}));
- app.get('/v1/audit-data/legacy-components',route(async()=>{const registry=await readLegacyComponents();return liquidGlassMigrationFile?require('./liquid-glass-migration').attachLiquidGlassMigration(registry,reader,liquidGlassMigrationFile):registry;}));
+ app.get('/v1/audit-data/legacy-components',route(async()=>{const registry=await readLegacyComponents();return require('./liquid-glass-migration').readLiquidGlassMigration(registry,reader,liquidGlassMigrationFile);}));
  app.get('/v1/audit-data/:dataId/assets/:fileId',route(req=>reader.asset(req.params.dataId,req.params.fileId)));
  return reader;
 }

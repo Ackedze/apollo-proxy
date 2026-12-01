@@ -8,6 +8,18 @@ async function attachLiquidGlassMigration(registry,reader,file){
  let supplement;try{supplement=JSON.parse(bytes);}catch{p.fail('AUDIT_LIQUID_GLASS_MIGRATION_INVALID');}
  return compileLiquidGlassMigration(registry,await reader.compactIndex(),supplement);
 }
+// An optional replacement map must not take the already validated audit registry down.
+async function readLiquidGlassMigration(registry,reader,file){
+ let reason='not-configured';
+ if(file)try{return await attachLiquidGlassMigration(registry,reader,file);}catch(error){
+  reason=error.code==='ENOENT'?'missing':error.code==='AUDIT_LIQUID_GLASS_MIGRATION_CATALOG_MISMATCH'?'catalog-mismatch':error.code==='AUDIT_LIQUID_GLASS_MIGRATION_INVALID'||error instanceof TypeError||error instanceof SyntaxError?'invalid':'unavailable';
+ }
+ const result=Object.assign({},registry,{migrationAvailability:{status:'unavailable',reason}});
+ delete result.registryId;delete result.policySource;delete result.policySha256;
+ result.registryId=p.sha(JSON.stringify(result));
+ result.policySource=registry.policySource;result.policySha256=registry.policySha256;
+ return result;
+}
 function compileLiquidGlassMigration(registry,indexBytes,supplement){
  p.validateCompactIndex(indexBytes);
  const index=JSON.parse(indexBytes);
@@ -44,6 +56,10 @@ function compileLiquidGlassMigration(registry,indexBytes,supplement){
   }
  }
  const key=value=>typeof value==='string'&&/^[a-f0-9]{40}$/.test(value);
+ const scope=catalog.scope;
+ if(!scope||!Array.isArray(scope.excludedFamilies)||!scope.excludedFamilies.every(key)||!Array.isArray(scope.protectedFiles)||!scope.protectedFiles.every(v=>typeof v==='string')||!scope.resultScreen||!key(scope.resultScreen.familyKey)||!['glassProperty','presetProperty'].every(k=>typeof scope.resultScreen[k]==='string')||!Array.isArray(scope.resultScreen.navigationBarKeys)||!scope.resultScreen.navigationBarKeys.every(key)||!Array.isArray(scope.nameRules))fail();
+ for(const rule of scope.nameRules)if(!rule||!key(rule.sourceKey)||!['names','excludeInstanceNames'].every(k=>Array.isArray(rule[k])&&rule[k].every(v=>typeof v==='string'))||!['reason','sourceFamily'].every(k=>typeof rule[k]==='string'))fail();
+ if(catalog.resultScreen.key!==scope.resultScreen.familyKey)fail();
   if(catalog.tabbarSignatures){
    const rules=catalog.tabbarRules,signatures=catalog.tabbarSignatures;
    if(!rules||!key(rules.legacyFamilyKey)||!key(rules.selectedTabFamilyKey)||!catalog.targets.some(f=>f.id===rules.targetFamilyId)||!rules.presets||!Object.keys(rules.presets).length||!Array.isArray(rules.defaults)||rules.defaults.length>32)fail();
@@ -63,4 +79,4 @@ function compileLiquidGlassMigration(registry,indexBytes,supplement){
  result.policySource=registry.policySource;result.policySha256=registry.policySha256;
  return result;
 }
-module.exports={attachLiquidGlassMigration,compileLiquidGlassMigration};
+module.exports={attachLiquidGlassMigration,compileLiquidGlassMigration,readLiquidGlassMigration};

@@ -1644,9 +1644,9 @@ UX-writer: результат дополнен `unverifiedTexts: [{nodeId, reaso
 
 ### Liquid Glass: exact-pair CI
 
-`.github/workflows/liquid-glass-audit-data.yml` runs the five audit-data suites
-against an immutable Apollo PR #23 commit and the exact Proxy event-head commit.
-It records both Git SHAs before testing. The regular Ask job is unchanged; its
+`.github/workflows/liquid-glass-audit-data.yml` runs the seven audit-data/migration suites
+against an immutable Apollo PR #24 commit from `gonuzov/apollo` and the exact Proxy event-head commit.
+It records both Git SHAs before testing and asserts they match the pinned Apollo and Proxy event head. The regular Ask job is unchanged; its
 success does not cover audit-data. The paired suite checks the real compiler
 output through both Apollo's native registry reader and its identity evaluator,
 including tampering, index mismatch and cancellation. No test is skipped when a
@@ -1656,7 +1656,7 @@ Apollo's ordinary `validate` uses a local synthetic wire fixture, so it can run
 with its existing accepted Proxy pin. Updating that normal pin remains a separate
 maintainer step after Proxy acceptance. For local reproduction, check out the
 recorded SHAs in `projects/Apollo` and `services/apollo-proxy`, run `npm ci` in each,
-then execute the five suites listed in the workflow (macOS: `TMPDIR=/private/tmp`).
+then execute the seven suites listed in the workflow (macOS: `TMPDIR=/private/tmp`).
 The new pinned candidate commit must be pushed before this workflow can run on
 GitHub; preparing the workflow locally does not claim a green remote check.
 
@@ -1730,3 +1730,5 @@ registryId вместе с реестром. Ссылка на эталон Dark
 Дополнение Liquid Glass передаёт `catalog.tabbarRules`: соответствия пресетов, ключи исходного TabBar и выбранной вкладки, целевое семейство и исключения вкладок. Изменение этих данных меняет общий `registryId`; локальных исключений в Apollo нет.
 
 Общий `scope` исключений и правил имён выдаётся базовым компилятором реестра, даже когда карта замен отключена. Он берётся из того же файла политики, что и `migration.catalog.scope`, и входит в `registryId`. Это сохраняет правила существующего детектора при поэтапном обновлении Proxy и Apollo.
+
+Ошибки дополнительной карты Liquid Glass (отсутствие, повреждение, несовместимость с каталогом) не отключают `/v1/audit-data/legacy-components`: маршрут возвращает валидный базовый реестр и `migrationAvailability: {status: "unavailable", reason}`. Диагностика входит в `registryId`, не содержит путей файлов и используется навыком замены. Ошибки базового реестра остаются ошибками маршрута.
