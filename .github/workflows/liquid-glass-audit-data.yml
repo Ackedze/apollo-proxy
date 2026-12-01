@@ -22,7 +22,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           repository: gonuzov/apollo
-          ref: a5b98ec8a3fe0d6ff1b59364c44fd42a5107839c
+          ref: 6d9f5a74134dec497c4533731dae9204e5b1c4d6
           path: projects/Apollo
           persist-credentials: false
       - uses: actions/setup-node@v7
@@ -34,7 +34,7 @@ jobs:
             services/apollo-proxy/package-lock.json
       - name: Record exact tested pair
         env:
-          EXPECTED_APOLLO_SHA: a5b98ec8a3fe0d6ff1b59364c44fd42a5107839c
+          EXPECTED_APOLLO_SHA: 6d9f5a74134dec497c4533731dae9204e5b1c4d6
           EXPECTED_PROXY_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
           apollo_sha=$(git -C projects/Apollo rev-parse HEAD)
