@@ -35,6 +35,10 @@ function Show-Problem($code) {
         DATA_ACTIVATION_PASSWORD_INVALID = 'Неверный пароль доступа к знаниям. Повторите ввод.'
         DATA_ACTIVATION_REQUIRED = 'Сначала активируйте знания: введите пароль, полученный от команды Apollo.'
         DATA_RELEASE_BUSY = 'Пакет знаний занят. Дождитесь завершения операции и повторите попытку.'
+        DATA_PACKAGE_INVALID = 'Пакет знаний не прошёл проверку файлов. Откройте журнал и передайте код DATA_PACKAGE_INVALID команде Apollo.'
+        KNOWLEDGE_ARCHIVE_INVALID = 'Не удалось прочитать архив знаний. Пароль уже проверен. Откройте журнал и передайте код ошибки команде Apollo.'
+        KNOWLEDGE_ARCHIVE_UNSAFE = 'Архив знаний не прошёл проверку безопасности. Запросите новый дистрибутив у команды Apollo.'
+        WINDOWS_ARCHIVE_TOOL_UNAVAILABLE = 'Не запустился встроенный распаковщик. Полностью распакуйте ZIP в новую папку и запустите Start.cmd снова.'
         OPENROUTER_KEY_REJECTED = 'OpenRouter отклонил ключ. Проверьте его и подключите снова.'
         OPENROUTER_KEY_REQUIRED = 'Введите личный API-ключ OpenRouter.'
         OPENROUTER_CREDITS_REQUIRED = 'На ключе OpenRouter недостаточно средств или исчерпан лимит.'
@@ -266,10 +270,19 @@ try {
                         $script:lastApproval = $value.approval.runId
                         $approvedKey = $null
                         if ($script:vault.openrouter) {
-                            $text = 'Отправить тексты выделенных слоёв (' + $value.approval.texts + ') и редакционные правила в OpenRouter? Это расходует баланс вашего ключа.'
-                            if ($value.approval.screens) { $text = 'Отправить данные экранов (' + $value.approval.screens + '), бриф и правила паспорта задачи в OpenRouter? Это расходует баланс вашего ключа.' }
-                            $form.Show(); $form.Activate()
-                            if ([Windows.Forms.MessageBox]::Show($form, $text, 'Отправка данных в OpenRouter', 'YesNo', 'Question', 'Button2') -eq 'Yes') { $approvedKey = $script:vault.openrouter }
+                            $text = $null
+                            if ($value.approval.kind -eq 'text-reviewer' -and $value.approval.reviewScreens -ge 1 -and $value.approval.reviewScreens -le 12 -and $value.approval.previous -ge 0 -and $value.approval.previous -le 60) {
+                                $history = if ($value.approval.previous -gt 0) { ' и открытые замечания прошлого ревью (' + $value.approval.previous + ')' } else { '' }
+                                $text = 'Отправить скриншоты и видимые тексты экранов (' + $value.approval.reviewScreens + '), связи флоу, поля паспорта задачи, редакционные правила' + $history + ' в OpenRouter? Это расходует баланс вашего ключа.'
+                            } elseif ($value.approval.kind -eq 'task-passport' -and $value.approval.screens) {
+                                $text = 'Отправить данные экранов (' + $value.approval.screens + '), бриф и правила паспорта задачи в OpenRouter? Это расходует баланс вашего ключа.'
+                            } elseif (-not $value.approval.kind -and $value.approval.texts -gt 0) {
+                                $text = 'Отправить тексты выделенных слоёв (' + $value.approval.texts + ') и редакционные правила в OpenRouter? Это расходует баланс вашего ключа.'
+                            }
+                            if ($text) {
+                                $form.Show(); $form.Activate()
+                                if ([Windows.Forms.MessageBox]::Show($form, $text, 'Отправка данных в OpenRouter', 'YesNo', 'Question', 'Button2') -eq 'Yes') { $approvedKey = $script:vault.openrouter }
+                            }
                         } else { Show-Problem 'OPENROUTER_KEY_REQUIRED' }
                         Send-Command 'approve' @{ runId = $value.approval.runId; key = $approvedKey } { param($result) }
                     }

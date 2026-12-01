@@ -24,6 +24,17 @@ function options(extra = {}) {
   return { proxyRoot: '/proxy', stateRoot: '/state', runtimeRoot: '/runtime', seedRoot: '/seed', descriptor: 'https://example.test/current.json', python: '/python', id: 'code',
     log() {}, releases: {}, router: {}, dataCommand: async () => ({ current: null }), ...extra };
 }
+test('archive failure diagnostics retain phase/status without passwords, keys or arbitrary messages', async () => {
+  const rows = [], secret = 'sk-or-private-key';
+  const c = createController(options({ log: value => rows.push(JSON.parse(value)), router: {
+    async checkKey() { throw Object.assign(Error(secret), { code: 'KNOWLEDGE_ARCHIVE_INVALID', details: {
+      stage: '-tf', toolStatus: 65, reason: 'ARCHIVE_FORMAT_OR_IO_INVALID', spawnCode: secret, password: secret,
+    } }); },
+  } }));
+  await assert.rejects(c.dispatch({ action: 'checkKey', key: secret }), { code: 'KNOWLEDGE_ARCHIVE_INVALID' });
+  assert.deepEqual(rows[0], { component: 'controller', action: 'checkKey', code: 'KNOWLEDGE_ARCHIVE_INVALID', reason: 'ARCHIVE_FORMAT_OR_IO_INVALID', stage: '-tf', toolStatus: 65 });
+  assert.equal(JSON.stringify(rows).includes(secret), false);
+});
 test('worker receives chosen installed roots and no API keys or author overrides', () => {
   const env = workerEnvironment({ SystemRoot: 'C:\\Windows', PATH: 'bin', HTTP_PROXY: 'http://127.0.0.1:1', APOLLO_UX_WRITER_OPENROUTER_KEY: 'secret', ANTHROPIC_API_KEY: 'secret', APOLLO_DATA_PRODUCER_ROOT: '/author', NODE_OPTIONS: '--require evil.js' },
     { stateRoot: '/state', proxyRoot: '/proxy', runtimeRoot: '/runtime', python: '/python', data, key: 'control', id: 'accepted', port: 3001 });

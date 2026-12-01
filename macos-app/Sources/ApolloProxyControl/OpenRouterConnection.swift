@@ -10,6 +10,7 @@ enum OpenRouterConnection {
     static func workerEnvironment(_ inherited: [String: String], enabled: Bool) -> [String: String] {
         var values = inherited
         values[enabledEnvironment] = enabled ? "1" : "0"
+        values["APOLLO_TEXT_REVIEWER_APPROVAL"] = "1"
         values.removeValue(forKey: legacyKeyEnvironment)
         return values
     }

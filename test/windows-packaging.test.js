@@ -5,17 +5,21 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const crypto = require('node:crypto');
-const { tarExecutable } = require('../windows-app/archive-tool');
-const { safe, readPin, portability } = require('../windows-app/build');
-test('Windows uses the absolute system archive tool; other platforms keep their current executable', () => {
-  assert.equal(tarExecutable('win32', { SystemRoot: 'C:\\Windows' }), 'C:\\Windows\\System32\\tar.exe');
-  assert.equal(tarExecutable('win32', { SYSTEMROOT: 'D:\\Windows' }), 'D:\\Windows\\System32\\tar.exe');
-  assert.throws(() => tarExecutable('win32', { SystemRoot: 'relative' }), /WINDOWS_SYSTEM_ROOT_INVALID/);
-  assert.equal(tarExecutable('darwin', {}), '/usr/bin/tar'); assert.equal(tarExecutable('linux', {}), '/usr/bin/tar');
+const { safe, readPin, portability, dataPathPortability } = require('../windows-app/build');
+test('Windows data path overlays require the exact accepted callsites', () => {
+  for (const file of ['artifacts', 'generation', 'npm']) {
+    const target = 'proxy/src/data-packages/' + file + '.js';
+    const body = fs.readFileSync(path.join(__dirname, '../src/data-packages', file + '.js'));
+    const corrected = dataPathPortability(target, body);
+    assert.deepEqual(portability(target, body), corrected);
+    assert.notDeepEqual(corrected, body);
+    assert.throws(() => dataPathPortability(target, Buffer.from('changed')), /PREIMAGE_CHANGED/);
+    assert.throws(() => dataPathPortability(target, corrected), /PREIMAGE_CHANGED/);
+  }
 });
 test('Windows overlay requires exactly one accepted callsite and preserves the rest', () => {
-  const before = Buffer.from("prefix\nconst TAR_EXECUTABLE = '/usr/bin/tar';\nsuffix");
-  assert.equal(portability('proxy/src/knowledge-package/index.js', before).toString(), "prefix\nconst TAR_EXECUTABLE = require('../archive-tool').tarExecutable();\nsuffix");
+  const before = Buffer.from("prefix\nconst TAR_EXECUTABLE = '/usr/bin/tar';\nspawnSync(TAR_EXECUTABLE, a);spawnSync(TAR_EXECUTABLE, b);spawnSync(TAR_EXECUTABLE, c);\nsuffix");
+  assert.equal(portability('proxy/src/knowledge-package/index.js', before).toString(), "prefix\nconst { spawnTar } = require('../archive-tool');\nspawnTar( a);spawnTar( b);spawnTar( c);\nsuffix");
   for (const bytes of [Buffer.from('changed'), Buffer.concat([before,before])]) assert.throws(() => portability('proxy/src/knowledge-package/index.js', bytes), /PREIMAGE_CHANGED/);
   assert.equal(portability('unchanged.js', before), before);
   const checker = Buffer.from("['-I', path.join(__dirname, 'checker.py')]");

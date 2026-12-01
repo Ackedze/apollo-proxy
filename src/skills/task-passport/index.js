@@ -103,7 +103,7 @@ function validateResult(raw, { brief, snapshot }) {
   return { status: 'draft', sections };
 }
 
-function mount(app, { approval, invoke = openRouter.completeStructured, journal, enter, onFailure = () => {} }) {
+function mount(app, { approval, invoke = openRouter.completeStructured, agent, journal, enter, onFailure = () => {} }) {
   const runs = new Map();
   function send(res, status, value) {
     res.set('Cache-Control','no-store').status(status).json(value);
@@ -116,7 +116,7 @@ function mount(app, { approval, invoke = openRouter.completeStructured, journal,
   app.post(ROUTE, (req,res) => {
     const key = req.get(KEY);
     if (!openRouter.allowsLocalRequest(req)) return send(res,403,{error:'OPENROUTER_LOCAL_REQUEST_REQUIRED'});
-    if (!approval) return send(res,503,{error:'OPENROUTER_DISABLED'});
+    if (!approval && typeof agent?.invoke !== 'function') return send(res,503,{error:'TASK_PASSPORT_AGENT_UNAVAILABLE'});
     if (!keyValid(key) || !validateInput(req.body)) return send(res,400,{error:'TASK_PASSPORT_INPUT_INVALID'});
     const leave = enter();
     if (!leave) return send(res,429,{error:'TASK_PASSPORT_BUSY'});
@@ -124,19 +124,22 @@ function mount(app, { approval, invoke = openRouter.completeStructured, journal,
 
     const input = req.body, controller = new AbortController();
     const id = 'run_' + randomUUID();
-    const run = { key, controller, view:{ schemaVersion:WIRE, skillVersion:p.VERSION, id, status:'awaiting_approval' } };
+    const run = { key, controller, view:{ schemaVersion:WIRE, skillVersion:p.VERSION, id,
+      provider:approval ? 'openrouter' : agent.provider,
+      status:approval ? 'awaiting_approval' : 'analyzing' } };
     runs.set(id,run);
     send(res,202,run.view);
     const entry = journal?.begin('Паспорт задачи');
     const work = async () => {
       const signal = controller.signal;
       try {
-        const apiKey = await approval.wait({runId:id,kind:'task-passport',screens:input.snapshot.screens.length}, signal);
+        const apiKey = approval ? await approval.wait({runId:id,kind:'task-passport',screens:input.snapshot.screens.length}, signal) : undefined;
         signal.throwIfAborted();
         run.view.status = 'analyzing';
-        const tracked = journal?.call({provider:'openrouter', model:openRouter.MODEL});
+        // CLI execution records its own call in the current journal operation.
+        const tracked = approval ? journal?.call({provider:'openrouter', model:openRouter.MODEL}) : null;
         try {
-          const raw = await invoke({
+          const raw = await (approval ? invoke : agent.invoke)({
             key:apiKey, prompt:p.promptFor(input), cancellation:signal,
             format:{name:'task_passport_v1',schema:p.schema,invalidCode:'TASK_PASSPORT_RESPONSE_INVALID'},
             onUsage:usage => tracked?.event({type:'turn.completed',usage}),
@@ -147,10 +150,13 @@ function mount(app, { approval, invoke = openRouter.completeStructured, journal,
         } finally { tracked?.end(); }
       } catch (e) {
         if (signal.aborted) { run.view.status = 'cancelled'; return; }
-        const code = /^(OPENROUTER_[A-Z_]+|TASK_PASSPORT_RESPONSE_INVALID)$/.test(e?.code || '') ? e.code : 'OPENROUTER_UNAVAILABLE';
+        const allowed = approval ? /^OPENROUTER_[A-Z_]+$/ : /^(CODEX|CLAUDE|CLI|AGENT)_[A-Z_]+$/;
+        const code = e?.code === 'TASK_PASSPORT_RESPONSE_INVALID' ||
+          allowed.test(e?.code || '') && e.code.length <= 80 ? e.code
+          : approval ? 'OPENROUTER_UNAVAILABLE' : 'TASK_PASSPORT_AGENT_UNAVAILABLE';
         run.view.status = 'failed';
         run.view.error = code;
-        onFailure({runId:id,code});
+        if (approval) onFailure({runId:id,code});
       } finally {
         leave();
         if (entry) journal.finish(entry,run.view.status);

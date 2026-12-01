@@ -6,7 +6,7 @@ const count = n => Number.isSafeInteger(n) && n >= 0;
 const { createUsageTracker } = require('./generation-agent/usage');
 let configured = null;
 
-function createTokenJournal(root, { now = Date.now, onError = error => console.warn('[Apollo][tokens]', error.code || 'JOURNAL_UNAVAILABLE') } = {}) {
+function createTokenJournal(root, { readOperationContext = () => null, observe = () => {}, now = Date.now, onError = error => console.warn('[Apollo][tokens]', error.code || 'JOURNAL_UNAVAILABLE') } = {}) {
   const context = new AsyncLocalStorage(), active = new Set(), named = new Map(), usageTracker = createUsageTracker();
   function safe(action) { try { return action(); } catch (error) { onError(error); return null; } }
   function write(entry) {
@@ -44,15 +44,15 @@ function createTokenJournal(root, { now = Date.now, onError = error => console.w
     write(entry);
   }
   function begin(operation, { provider = null, model = null } = {}) {
-    const entry = { start: now(), calls: new Map(), value: { schemaVersion: SCHEMA, id: crypto.randomUUID(), operation,
+    const entry = { telemetry: safe(readOperationContext), start: now(), calls: new Map(), value: { schemaVersion: SCHEMA, id: crypto.randomUUID(), operation,
       startedAt: new Date(now()).toISOString(), durationMs: null, status: 'running', provider, model,
       inputTokens: 0, outputTokens: 0, cachedInputTokens: 0, totalTokens: null, calls: 0 } };
-    active.add(entry); write(entry); return entry;
+    active.add(entry); write(entry); safe(() => observe('begin',entry.value,entry.telemetry)); return entry;
   }
   function finish(entry, status = 'completed') {
     if (!entry || entry.value.status !== 'running') return;
     entry.value.status = status; entry.value.durationMs = Math.max(0, now() - entry.start);
-    active.delete(entry); update(entry);
+    active.delete(entry); update(entry); safe(() => observe('finish',entry.value,entry.telemetry));
   }
   function call({ provider, model, operation = 'Запрос к агенту', cumulativeUsage = false, resumeSessionId = null } = {}) {
     const parent = context.getStore(), entry = parent || begin(operation, { provider, model });

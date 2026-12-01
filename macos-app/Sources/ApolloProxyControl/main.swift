@@ -1856,6 +1856,10 @@ final class ProxyManager: NSObject {
             case .taskPassport(let screens):
                 alert.messageText = "Отправить данные паспорта задачи в OpenRouter?"
                 alert.informativeText = "В запрос войдут данные видимых экранов (\(screens)), связи флоу, правила составления паспорта и бриф, если он заполнен. Запрос может расходовать баланс OpenRouter."
+            case .editorialReview(let screens, let previous):
+                alert.messageText = "Отправить данные редакторского ревью в OpenRouter?"
+                let history = previous > 0 ? " и открытые замечания прошлого ревью (\(previous))" : ""
+                alert.informativeText = "В запрос войдут скриншоты и видимые тексты экранов (\(screens)), связи флоу, поля паспорта задачи, редакционные правила\(history). Запрос может расходовать баланс OpenRouter."
             }
             alert.addButton(withTitle: "Отправить")
             let cancel = alert.addButton(withTitle: "Отменить")

@@ -282,7 +282,7 @@ final class ProxyDetailsWindowController: NSWindowController, NSTextFieldDelegat
         openRouterToggle.setAccessibilityLabel("Использовать OpenRouter")
         let openRouterTitle = NSTextField(labelWithString: "Использовать OpenRouter")
         openRouterTitle.setAccessibilityElement(false)
-        let openRouterHelp = NSTextField(wrappingLabelWithString: "Подтверждайте каждую отправку данных из «Проверки текстов» и «Паспорта задачи» в OpenRouter.")
+        let openRouterHelp = NSTextField(wrappingLabelWithString: "При выключении используется выбранный Codex или Claude. При включении подтверждайте каждую отправку данных редакторских навыков в OpenRouter.")
         style(openRouterHelp, secondary: true)
         style(openRouterLabel)
         openRouterProgress.style = .spinning

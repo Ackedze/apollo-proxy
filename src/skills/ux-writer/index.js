@@ -250,6 +250,35 @@ function runChecker({ rules, glossary, platform, texts, roles }) {
   });
 }
 
+function replacementChecker(root, manifest) {
+  const prefix = 'skills/' + ID + '/';
+  function read(file) {
+    const pin = manifest.files.find(entry => entry.file === prefix + file);
+    if (!pin) fail('UX_WRITER_SOURCE_UNAVAILABLE');
+    return readPinned(root,pin);
+  }
+  return async (findings, screens, platform) => {
+    const rules = JSON.parse(read(RULES)), glossary = JSON.parse(read(GLOSSARY));
+    const roles = manifest.files.some(pin => pin.file === prefix + ROLE_MAPPING)
+      ? [...parseRoleMapping(read(ROLE_MAPPING)).roles] : [...LEGACY_TEXT_ROLES];
+    const texts = findings.map(f => ({node:f.id,text:f.variant,opacity:1,
+      role:screens.get(f.screenId)?.texts.find(text => text.id === f.nodeId)?.role || ''}));
+    const run = () => runChecker({rules,glossary,platform,texts,roles});
+    const first = await run();
+    const byId = new Map(texts.map(item => [item.node,item]));
+    for (const row of first.findings) {
+      if (!row.rule.startsWith('глоссарий/') || !row.found || !row.write) continue;
+      const item = byId.get(row.node);
+      if (!item) continue;
+      const literal = row.found.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+      item.text = item.text.replace(new RegExp('(?<![\\p{L}\\p{N}])'+literal+'(?![\\p{L}\\p{N}])','gu'),() => row.write);
+    }
+    const second = await run();
+    for (const row of second.findings) if (row.fixed_text && byId.has(row.node)) byId.get(row.node).text = row.fixed_text;
+    for (const finding of findings) finding.variant = byId.get(finding.id).text;
+  };
+}
+
 async function prepare(report, platform, releaseRoot, runtimeRoot, check = runChecker) {
   if (!releaseRoot) fail('UX_WRITER_DATA_REQUIRED');
   const root = path.resolve(releaseRoot);
@@ -533,4 +562,4 @@ function validateResult(result, prepared) {
     coverageGaps, findings };
 }
 
-module.exports = { ID, REPORT_KIND, PACKAGE_SCHEMA, EXECUTOR, ROUTES, GLOSSARY, RULES, ROLE_MAPPING, EXCLUSIONS, BASE, SCHEMA, prepare, buildInvocation, buildPrompt, validateCapture, validateResult, roleOf };
+module.exports = { ID, REPORT_KIND, PACKAGE_SCHEMA, EXECUTOR, ROUTES, GLOSSARY, RULES, ROLE_MAPPING, EXCLUSIONS, BASE, SCHEMA, prepare, buildInvocation, buildPrompt, validateCapture, validateResult, roleOf, replacementChecker };

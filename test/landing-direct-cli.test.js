@@ -242,7 +242,7 @@ test('actual service prompt and CLI adapter read bundled workflow, discover/read
   const chat=service.create({id:crypto.randomUUID(),fileKey:'FixtureFile',pageId:'1:2',placement:{mode:'new-section',sectionId:null}});
   service.submit(chat.id,{requestId:crypto.randomUUID(),revision:0,text:'/ab-b\nThree cards'});await service.settled(chat.id);const result=service.poll(chat.id);
   assert(bundledRead);assert.deepEqual(receipt.mcp.nativeFailures,[]);assert.equal(result.sources.length,0,'technical docs cannot supply DS read proof');
-  if(documentOnly){assert.equal(result.target.rootNodeId,'30:40');assert.equal(result.error.code,'LANDING_TARGET_UNCONFIRMED');}
+  if(documentOnly){assert.equal(result.target.rootNodeId,'30:40');assert.equal(result.error,null);assert.equal(result.status,'interrupted');assert.equal(result.execution.structureApproval,undefined);assert.equal(result.execution.structureApproved,false);assert(result.result.checks.some(check=>check.status==='unknown'));}
   else{assert.equal(result.error,null);assert.equal(result.status,'needs-structure-approval');assert.equal(result.target.rootNodeId,'30:40');assert.equal(result.execution.structureApproved,false);assert.equal(receipt.mcp.toolCalls,5);}
  }
 });

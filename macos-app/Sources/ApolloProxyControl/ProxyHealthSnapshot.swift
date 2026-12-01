@@ -15,6 +15,7 @@ struct ProxyHealthSnapshot: Sendable {
         enum Contents: Sendable {
             case textReview(texts: Int)
             case taskPassport(screens: Int)
+            case editorialReview(screens: Int, previous: Int)
         }
         let runId: String
         let contents: Contents
@@ -43,6 +44,11 @@ struct ProxyHealthSnapshot: Sendable {
             if approval["kind"] as? String == "task-passport",
                let screens = approval["screens"] as? Int, (1...24).contains(screens) {
                 return OpenRouterApproval(runId: runId, contents: .taskPassport(screens: screens))
+            }
+            if approval["kind"] as? String == "text-reviewer",
+               let screens = approval["reviewScreens"] as? Int, (1...12).contains(screens),
+               let previous = approval["previous"] as? Int, (0...60).contains(previous) {
+                return OpenRouterApproval(runId: runId, contents: .editorialReview(screens: screens, previous: previous))
             }
             if approval["kind"] == nil, let texts = approval["texts"] as? Int, texts > 0 {
                 return OpenRouterApproval(runId: runId, contents: .textReview(texts: texts))
