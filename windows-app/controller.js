@@ -7,7 +7,7 @@ const { fork } = require('node:child_process');
 const { once } = require('node:events');
 
 const error = code => Object.assign(new Error(code), { code });
-function workerEnvironment(source, { stateRoot, proxyRoot, runtimeRoot, python, data, key, id, port }) {
+function workerEnvironment(source, { stateRoot, proxyRoot, runtimeRoot, python, data, key, id, port, version }) {
   const allowed = ['PATH', 'SystemRoot', 'SYSTEMROOT', 'WINDIR', 'USERPROFILE', 'LOCALAPPDATA', 'APPDATA',
     'TEMP', 'TMP', 'HTTP_PROXY', 'HTTPS_PROXY', 'NO_PROXY', 'http_proxy', 'https_proxy', 'no_proxy', 'NODE_EXTRA_CA_CERTS'];
   return { ...Object.fromEntries(allowed.filter(k => typeof source[k] === 'string').map(k => [k, source[k]])),
@@ -17,8 +17,8 @@ function workerEnvironment(source, { stateRoot, proxyRoot, runtimeRoot, python, 
     APOLLO_KNOWLEDGE_CONTENT_VERSION: data.current.knowledgeVersion, APOLLO_CLI_PROVIDER: 'codex',
     CODEX_BIN: path.join(stateRoot, 'unavailable-cli.exe'), CODEX_WORKSPACE: path.join(stateRoot, 'workspace'),
     APOLLO_CODEX_DEBUG_ROOT: path.join(stateRoot, 'history', 'validation'),
-    APOLLO_UX_WRITER_OPENROUTER: '1', APOLLO_UX_WRITER_PYTHON: python,
-    APOLLO_CODE_RELEASE_ID: id, APOLLO_CODE_VERSION: 'windows-texts-preview.1',
+    APOLLO_UX_WRITER_OPENROUTER: '1', APOLLO_TEXT_REVIEWER_APPROVAL: '1', APOLLO_UX_WRITER_PYTHON: python,
+    APOLLO_CODE_RELEASE_ID: id, APOLLO_CODE_VERSION: version || 'windows-texts-preview',
     APOLLO_CODE_UPDATE_KEY: key, APOLLO_CODE_SUPERVISOR_PID: String(process.pid), APOLLO_PROXY_MANAGED: '1' };
 }
 
@@ -83,7 +83,7 @@ function createController(options) {
     await releases.validateRelease(data.releaseRoot, { runtimeRoot });
     await (options.checkPort || freePort)(port);
     release = await releases.retainRelease(data.releaseRoot);
-    const environment = workerEnvironment(process.env, { stateRoot, proxyRoot, runtimeRoot, python, data, key, id, port });
+    const environment = workerEnvironment(process.env, { stateRoot, proxyRoot, runtimeRoot, python, data, key, id, port, version: options.version });
     fs.mkdirSync(path.join(stateRoot, 'workspace'), { recursive: true });
     let owned;
     try { owned = launch(path.join(proxyRoot, 'server.js'), [], { cwd: stateRoot, env: environment, stdio: ['pipe', 'pipe', 'pipe', 'ipc'] }); }
@@ -132,6 +132,18 @@ function createController(options) {
         }
         default: throw error('WINDOWS_COMMAND_INVALID');
       }
+    } catch (e) {
+      const code = /^[A-Z][A-Z0-9_]{1,90}$/.test(e.code || '') ? e.code : 'WINDOWS_COMMAND_FAILED';
+      const fields = {};
+      for (const field of ['spawnCode', 'reason']) {
+        const value = e.details?.[field];
+        if (typeof value === 'string' && /^[A-Z_]{1,80}$/.test(value)) fields[field] = value;
+      }
+      if (['-tf', '-tzf', '-tvf', '-tvzf', '-xzf'].includes(e.details?.stage)) fields.stage = e.details.stage;
+      if (Number.isInteger(e.details?.toolStatus)) fields.toolStatus = e.details.toolStatus;
+      const action = ['status','checkKey','approve','start','stop','activate','update','rollback','check'].includes(message.action) ? message.action : 'invalid';
+      log(JSON.stringify({ component: 'controller', action, code, ...fields }) + '\n');
+      throw e;
     } finally { busy = false; }
   }
   return { dispatch, emergencyStop };
@@ -168,7 +180,7 @@ async function main() {
   const stateRoot = fs.realpathSync(requestedState);
   const controller = createController({ proxyRoot: path.join(root, 'proxy'), stateRoot,
     runtimeRoot: path.join(root, 'proxy/runtime/apollo'), seedRoot: path.join(root, 'proxy/runtime/seed'),
-    descriptor: manifest.dataDescriptorUrl, python: path.join(root, 'runtime/python/python.exe'), id: manifest.id,
+    descriptor: manifest.dataDescriptorUrl, python: path.join(root, 'runtime/python/python.exe'), id: manifest.id, version: manifest.version,
     dataCommand: require('./frozen-data').createFrozenDataCommand({ proxyRoot: path.join(root, 'proxy'),
       indexFile: path.join(root, 'data/current.json'), archive: path.join(root, 'data/package.tgz') }) });
   process.once('exit', controller.emergencyStop);
