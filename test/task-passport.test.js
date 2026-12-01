@@ -69,6 +69,7 @@ test('HTTP waits for native approval, isolates the draft by key and cancels with
   app.post('/ux-writer/openrouter/approval',approval.respond);
   mount(app,{
     approval,enter() { if (busy) return null; busy = true; return () => { busy = false; }; },
+    agent:{provider:'codex',invoke:() => assert.fail('OpenRouter must not fall back to the agent')},
     async invoke(options) {
       calls++;
       assert.equal(options.key,'approved-key');
@@ -154,4 +155,67 @@ test('passport can wait behind another approval and cancel without consuming or 
   assert.equal((await confirm(next.id,'passport-only')).status,200);
   const done = await fetch(route+'/'+next.id,{headers}).then(r => r.json());
   assert.equal(done.status,'completed');assert.equal(calls,1);assert.equal(busy,false);
+});
+
+async function agentFixture(t, agent) {
+  const app = express();
+  let busy = false, openRouterFailures = 0;
+  app.use(express.json());
+  mount(app,{approval:null,agent,
+    invoke:() => assert.fail('An agent run must not call OpenRouter'),
+    onFailure:() => { openRouterFailures++; },
+    enter() { if (busy) return null; busy = true; return () => { busy = false; }; },
+  });
+  const server = app.listen(0,'127.0.0.1');
+  t.after(() => { server.closeAllConnections(); return new Promise(resolve => server.close(resolve)); });
+  await once(server,'listening');
+  const route = 'http://127.0.0.1:'+server.address().port+'/skills/task-passport/runs';
+  const headers = {'Content-Type':'application/json',[KEY]:runKey,Origin:'null'};
+  return {
+    start:() => fetch(route,{method:'POST',headers,body:JSON.stringify(input)}),
+    read:id => fetch(route+'/'+id,{headers}).then(r => r.json()),
+    cancel:id => fetch(route+'/'+id+'/cancel',{method:'POST',headers}),
+    get busy() { return busy; }, get openRouterFailures() { return openRouterFailures; },
+  };
+}
+
+for (const provider of ['codex','claude']) {
+  test('OpenRouter OFF uses '+provider+' without approval and keeps failures and cancellation isolated',async t => {
+    let complete, signal, mode = 'pending', calls = 0;
+    const f = await agentFixture(t,{provider,invoke(options) {
+      calls++;
+      assert.equal(options.key,undefined);
+      assert.equal(options.format.name,'task_passport_v1');
+      assert.ok(options.prompt.includes(input.brief));
+      signal = options.cancellation;
+      if (mode === 'auth') throw Object.assign(Error('Owned auth failure'),{code:provider === 'codex' ? 'CODEX_AUTH_REQUIRED' : 'CLAUDE_AUTH_REQUIRED'});
+      if (mode === 'invalid') return {};
+      return new Promise((resolve,reject) => {
+        complete = resolve;
+        signal.addEventListener('abort',() => reject(signal.reason),{once:true});
+      });
+    }});
+    let response = await f.start();assert.equal(response.status,202);
+    const first = await response.json();assert.equal(first.status,'analyzing');assert.equal(first.provider,provider);
+    assert.equal(calls,1);assert.equal((await f.start()).status,429);
+    complete(model);
+    const result = await f.read(first.id);assert.equal(result.status,'completed');assert.equal(result.result.status,'draft');
+    assert.equal(f.busy,false);assert.equal(f.openRouterFailures,0);
+    response = await f.start();const cancelled = await response.json();
+    assert.equal((await f.cancel(cancelled.id)).status,200);assert.equal(signal.aborted,true);
+    assert.equal((await f.read(cancelled.id)).status,'cancelled');assert.equal(f.busy,false);
+    mode = 'auth';response = await f.start();const failed = await response.json();
+    const auth = await f.read(failed.id);assert.equal(auth.status,'failed');
+    assert.equal(auth.error,provider === 'codex' ? 'CODEX_AUTH_REQUIRED' : 'CLAUDE_AUTH_REQUIRED');
+    assert.equal(f.openRouterFailures,0);assert.equal(f.busy,false);
+    mode = 'invalid';response = await f.start();const invalid = await response.json();
+    assert.equal((await f.read(invalid.id)).error,'TASK_PASSPORT_RESPONSE_INVALID');
+  });
+}
+
+test('missing agent with OpenRouter OFF reports the agent failure without requiring OpenRouter',async t => {
+  const f = await agentFixture(t,null),response = await f.start();
+  assert.equal(response.status,503);
+  assert.equal((await response.json()).error,'TASK_PASSPORT_AGENT_UNAVAILABLE');
+  assert.equal(f.busy,false);
 });

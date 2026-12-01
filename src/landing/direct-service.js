@@ -153,7 +153,7 @@ function createDirectLandingService({root,knowledge,createCli,rootLifecycle,read
  }
  function start(r,text,source,requestId){
   if(r.execution.lastFailure===undefined){const previous=r.error||r.failures.at(-1);r.execution.lastFailure=previous?hostFailure(previous,r.execution.lastOperation):null;}
-  const controller=new AbortController(),job={controller,runId:crypto.randomUUID(),targetObserved:false};jobs.set(r.id,job);r.status='running';r.error=null;r.message='CLI выполняет запрос по навыку';r.execution.processPid=null;r.execution.readBeforeWrite=true;r.execution.lastOperation=null;save(r);
+  const controller=new AbortController(),job={controller,runId:crypto.randomUUID()};jobs.set(r.id,job);r.status='running';r.error=null;r.message='CLI выполняет запрос по навыку';r.execution.processPid=null;r.execution.readBeforeWrite=true;r.execution.lastOperation=null;save(r);
   const directory=path.join(root,'work',r.id),trace=path.join(root,'traces',r.id);fs.mkdirSync(directory,{recursive:true});fs.mkdirSync(trace,{recursive:true});
   job.promise=(async()=>{
    try{
@@ -195,7 +195,6 @@ function createDirectLandingService({root,knowledge,createCli,rootLifecycle,read
     if (repairing) {
      if (controller.signal.aborted) fail('AGENT_CANCELLED');
      await nativeRoot(r,job,false);source.assertCurrent();
-     job.targetObserved = false;
      job.contentFamilies = null;
      r.message = 'Исправляем замечания проверки в сохранённом каркасе…';save(r);
     }
@@ -242,7 +241,6 @@ function createDirectLandingService({root,knowledge,createCli,rootLifecycle,read
         if(content)job.contentWritten=true;
        }
        if(successful&&targetFrom(r,value)){
-        job.targetObserved=true;
         if(!changed&&!staleRead){
          const families=contentFamilies(value.instances);
          if(!content&&families)job.contentFamilies=families;
@@ -272,13 +270,13 @@ function createDirectLandingService({root,knowledge,createCli,rootLifecycle,read
     if(value&&!validQuestion(value.question,value.status))fail('LANDING_RESPONSE_INVALID');
     if(!value||Object.keys(value).sort().join(',')!==Object.keys(RESPONSE.properties).sort().join(',')||!RESPONSE.properties.status.enum.includes(value.status)||typeof value.message!=='string'||!value.message.trim()||value.message.length>16000||typeof value.checkpoint!=='string'||value.checkpoint.length>16000||!Array.isArray(value.checks)||value.checks.length>100||!Array.isArray(value.issues)||value.issues.length>100||value.issues.some(v=>typeof v!=='string'||v.length>8000)||value.checks.some(c=>!c||typeof c.name!=='string'||!c.name||!['passed','failed','unknown'].includes(c.status)||typeof c.evidence!=='string'||c.evidence.length>16000))fail('LANDING_RESPONSE_INVALID');
     if(value.rootNodeId!==null&&value.rootNodeId!==r.target?.rootNodeId)fail('LANDING_TARGET_UNCONFIRMED');
-    if(['needs-structure-approval','completed'].includes(value.status)&&(!r.target||!job.targetObserved||value.rootNodeId!==r.target.rootNodeId))fail('LANDING_TARGET_UNCONFIRMED');
+    if(['needs-structure-approval','completed'].includes(value.status)&&(!r.target||value.rootNodeId!==actualRoot.id))fail('LANDING_TARGET_UNCONFIRMED');
     if(value.status==='completed'&&!r.execution.structureApproved)fail('LANDING_STRUCTURE_APPROVAL_REQUIRED');
     const terminal=['needs-structure-approval','completed'].includes(value.status),partial=value.status==='partial';
     if(partial)job.partialResponse=value;
     const structuralBlockers=value.checks.filter(check=>check.status!=='passed');
     const awaitingRecipe=profile&&partial&&!r.execution.structureApproved&&value.checkpoint===RECIPE_CHECKPOINT&&
-     job.targetObserved&&value.rootNodeId===r.target?.rootNodeId&&structuralBlockers.length>0&&!value.issues.length;
+     value.rootNodeId===actualRoot.id&&structuralBlockers.length>0&&!value.issues.length;
     const hasSkeleton=actualRoot.childrenComplete===true&&Array.isArray(actualRoot.children)&&actualRoot.children.length>0;
     if(terminal||awaitingRecipe&&hasSkeleton){
      if(actualRoot.childrenComplete!==true||!Array.isArray(actualRoot.children)||!actualRoot.children.length){value.status='partial';value.message='Корень сохранён, но готовый каркас не подтверждён.';value.checkpoint='Не подтверждено видимое содержимое корня.';value.checks=[{name:'Содержимое корня',status:'unknown',evidence:value.checkpoint},...value.checks];}

@@ -1,6 +1,7 @@
 'use strict';
 const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto');
 const uxWriter=require('./ux-writer');
+const textReviewer=require('./text-reviewer/profile');
 const ID='figma-layer-name-hygiene';
 const FILES=['SKILL.md','profile.json','run/SKILL.md','run/profile.json'];
 const LANDING_ID='ab-generate-custom-landing';
@@ -66,8 +67,9 @@ function packageFiles(bytes,expectedId=ID){
       ||!Array.isArray(profile.initialQueries)||profile.initialQueries.some(q=>typeof q!=='string'||q.length>256)||!Array.isArray(profile.initialFiles)||!profile.initialFiles.includes('SKILL.md')||new Set(profile.initialFiles).size!==profile.initialFiles.length||profile.initialFiles.some(file=>!value.files.some(pin=>pin.path===file))||typeof profile.hostInstructions!=='string'||profile.hostInstructions.length>12000)fail();
     return value.files;
   }
-  const files=expectedId===ID?FILES:expectedId===LANDING_ID?LANDING_FILES:null;
-  if(!files||!exact(value,['schemaVersion','id','version','name','description','executorId','files'])||value.schemaVersion!=='apollo.skill-package.v1'||value.id!==expectedId||value.executorId!==(expectedId===ID?'apollo.layer-names':'apollo.landing')
+  const fixed={ [ID]:['apollo.layer-names',FILES], [LANDING_ID]:['apollo.landing',LANDING_FILES], [textReviewer.ID]:[textReviewer.EXECUTOR,textReviewer.FILES] };
+  const [executor,files]=Object.hasOwn(fixed,expectedId)?fixed[expectedId]:[];
+  if(!files||!exact(value,['schemaVersion','id','version','name','description','executorId','files'])||value.schemaVersion!=='apollo.skill-package.v1'||value.id!==expectedId||value.executorId!==executor
     ||!/^\d+\.\d+\.\d+$/.test(value.version||'')||typeof value.name!=='string'||!value.name.length||value.name.length>120||typeof value.description!=='string'||value.description.length>1000
     ||!Array.isArray(value.files)||value.files.length!==files.length||new Set(value.files.map(p=>p?.path)).size!==files.length||value.files.some(p=>!pin(p)||!files.includes(p.path)))fail();
   return value.files;
@@ -90,7 +92,7 @@ function skillPackages(root,manifest){
  return manifest.files.filter(pin=>/^skills\/[a-z0-9][a-z0-9-]{0,79}\/manifest\.json$/.test(pin.file)).map(pin=>{
   const id=pin.file.split('/')[1],bytes=fs.readFileSync(path.join(root,pin.file)),descriptor=parse(bytes);
   if(bytes.length!==pin.bytes||sha(bytes)!==pin.sha256)fail();
-  packageFiles(bytes,id);if(id!==LANDING_ID&&![GENERATION_EXECUTOR,AUDIT_EXECUTOR,uxWriter.EXECUTOR].includes(descriptor.executorId))fail();
+  packageFiles(bytes,id);if(id!==LANDING_ID&&![GENERATION_EXECUTOR,AUDIT_EXECUTOR,uxWriter.EXECUTOR,textReviewer.EXECUTOR].includes(descriptor.executorId))fail();
   return{id,descriptor,files:descriptor.files};
  });
 }

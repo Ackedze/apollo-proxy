@@ -302,9 +302,11 @@ let activeApiRequests = 0;
 const tokenJournalApi = require('./src/token-journal');
 const progressBarPilot = require('./src/reports/progressbar-pilot');
 // An explicit portable state root wins; dev/test journals stay in their own cwd.
-const tokenJournal = tokenJournalApi.createTokenJournal(path.join(process.env.APOLLO_STATE_ROOT || path.join(process.cwd(), '.local'), 'token-journal'));
+const productStatistics = require('./src/product-statistics/delivery').createProductStatistics({root:path.join(require('./src/portable-runtime').stateRoot(),'product-statistics')});
+const tokenJournal = tokenJournalApi.createTokenJournal(path.join(process.env.APOLLO_STATE_ROOT || path.join(process.cwd(), '.local'), 'token-journal'), {readOperationContext:productStatistics.readContext,observe:productStatistics.observe});
 tokenJournalApi.configure(tokenJournal);
-process.once('exit', () => tokenJournal.close());
+process.once('exit', () => { tokenJournal.close(); productStatistics.close(); });
+void productStatistics.flush();
 app.use(cors());
 // Keep installed clients compatible while new Apollo uses the canonical routes.
 app.use((req, res, next) => {
@@ -314,7 +316,7 @@ app.use((req, res, next) => {
 app.use((req, res, next) => {
   if (req.path === '/health' || req.path.startsWith('/code-update/')) return next();
   activeApiRequests += 1;
-  const readOnlyRequest = req.method === 'POST' && req.path === '/analyze' || req.path.startsWith('/skills/task-passport/runs');
+  const readOnlyRequest = req.method === 'POST' && req.path === '/analyze' || req.path.startsWith('/skills/task-passport/runs') || req.path.startsWith('/skills/text-reviewer/');
   if (readOnlyRequest) activeReadOnlyRequests++;
   let released = false;
   const release = () => {
@@ -331,12 +333,13 @@ require('./src/code-release/maintenance').createMaintenance({key:proxyControlKey
   launchId:process.env.APOLLO_CODE_RELEASE_ID,
   busy:async()=>{
     const generationBusy=(await Promise.all([landingRuntime,figmaAuditRuntime,patternAuditRuntime].map(r=>r?.isBusy() || false))).some(Boolean);
-    return activeApiRequests>0 || Boolean(activeDialogue) || activeCodexRuns>0 || activeTaskPassportRuns>0 || activeGenerationCodexRuns>0 || generationBusy || (Boolean(namingRuns?.busy()) || (Boolean(figmaAuditRuntime?.isBusy()) || Boolean(patternAuditRuntime?.isBusy())));
+    return activeApiRequests>0 || Boolean(activeDialogue) || activeCodexRuns>0 || activeTaskPassportRuns>0 || textReviewerRuntime.busy() || activeGenerationCodexRuns>0 || generationBusy || (Boolean(namingRuns?.busy()) || (Boolean(figmaAuditRuntime?.isBusy()) || Boolean(patternAuditRuntime?.isBusy())));
   }}).mount(app);
 delete process.env.APOLLO_CODE_UPDATE_KEY;
 installStyleTokenCatalogParser(app);
 require('./src/audit-data/service').mountAuditDataRoutes(app,{designSystemRoot:CODEX_DESIGN_SYSTEM,legacyComponentsFile:process.env.APOLLO_LEGACY_COMPONENTS_FILE});
 app.use(express.json({ limit: '30mb', strict: false }));
+app.use(productStatistics.middleware);
 app.use(tokenJournal.middleware);
 tokenJournalApi.mountJournalRoutes(app, tokenJournal);
 const auditStatistics=require('./src/audit-statistics/delivery').createStatisticsDelivery(path.join(process.env.APOLLO_STATE_ROOT || path.join(process.cwd(), '.local'),'audit-statistics'));
@@ -1088,6 +1091,7 @@ let openRouterFailure = null;
 if (openRouterApproval) app.post('/ux-writer/openrouter/approval', openRouterApproval.respond);
 require('./src/skills/task-passport').mount(app, {
   approval: openRouterApproval,
+  agent: { provider: CLI_PROVIDER, invoke: require('./src/skills/task-passport/agent').createAgentInvoker() },
   journal: tokenJournal,
   enter() {
     if (activeTaskPassportRuns) return null;
@@ -1095,6 +1099,13 @@ require('./src/skills/task-passport').mount(app, {
     openRouterFailure = null;
     return () => { activeTaskPassportRuns--; };
   },
+  onFailure(failure) { openRouterFailure = failure; },
+});
+const textReviewerRuntime = require('./src/skills/text-reviewer').mount(app, {
+  approval: openRouterApproval,
+  approvalSupported: process.env.APOLLO_TEXT_REVIEWER_APPROVAL === '1',
+  loadSkill: () => require('./src/skills/text-reviewer/profile').load(process.env.APOLLO_RELEASE_ROOT, process.env.APOLLO_PROJECT_ROOT),
+  journal: tokenJournal,
   onFailure(failure) { openRouterFailure = failure; },
 });
 
@@ -1615,6 +1626,7 @@ app.get('/health', async (req, res) => {
     capabilities: { dialoguePlatformRouting: true, parallelDialogue: true },
     dialogue: { busy: Boolean(activeDialogue), cancelScope: 'server-request' },
     taskPassport: { busy: activeTaskPassportRuns > 0 },
+    textReviewer: { busy: textReviewerRuntime.busy() },
     abmKnowledge,
     compatibility: require('./src/client-compatibility').readClientCompatibility(),
     knowledgeRelease: APOLLO_KNOWLEDGE_RELEASE,
@@ -1630,7 +1642,7 @@ app.get('/health', async (req, res) => {
       provider: CLI_PROVIDER,
       model: AGENT_MODEL || null,
       configured: Boolean(CLI_PROVIDER === 'alfagen' ? APOLLO_AGENT_URL : CLI_AGENT_BIN),
-      busy: Boolean(activeDialogue) || activeCodexRuns > 0 || activeTaskPassportRuns > 0 || activeGenerationCodexRuns > 0 || asyncGenerationBusy || (Boolean(namingRuns?.busy()) || (Boolean(figmaAuditRuntime?.isBusy()) || Boolean(patternAuditRuntime?.isBusy()))),
+      busy: Boolean(activeDialogue) || activeCodexRuns > 0 || activeTaskPassportRuns > 0 || textReviewerRuntime.busy() || activeGenerationCodexRuns > 0 || asyncGenerationBusy || (Boolean(namingRuns?.busy()) || (Boolean(figmaAuditRuntime?.isBusy()) || Boolean(patternAuditRuntime?.isBusy()))),
     },
     codex: {
       provider: CLI_PROVIDER,

@@ -100,12 +100,15 @@ async function checkKey(key, transport = fetch) {
   }
 }
 
-async function completeStructured({ key, prompt, onUsage, transport = fetch, cancellation, format }) {
+async function completeStructured({ key, prompt, images, onUsage, transport = fetch, cancellation, format }) {
+  const content = images?.length ? [{type:'text',text:prompt}, ...images.flatMap(({id,url}) => [
+    {type:'text',text:'Скриншот экрана ' + id}, {type:'image_url',image_url:{url}},
+  ])] : prompt;
   const response = await request('/chat/completions', {
     key, transport, timeout: 120000, cancellation,
     body: {
       model: MODEL,
-      messages: [{ role: 'user', content: prompt }],
+      messages: [{ role: 'user', content }],
       response_format: { type: 'json_schema', json_schema: { name: format.name, strict: true, schema: format.schema } },
       provider: { require_parameters: true, data_collection: 'deny', zdr: true },
     },

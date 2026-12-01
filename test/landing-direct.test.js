@@ -3,7 +3,7 @@ const test=require('node:test'),assert=require('node:assert/strict'),fs=require(
 const {FLOW,createDirectLandingService,mountDirectLandingRoutes}=require('../src/landing/direct-service');
 function fixture(t,verification=null,repairStructure=false){
  const root=fs.mkdtempSync(path.join(os.tmpdir(),'direct-landing-'));t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
- let result='needs-structure-approval',message='Actual fixture checkpoint',checkpoint='Existing frame and next action',held=null,hold=false,stale=false,inspection=null,onlyInspection=false,runError=null,reportedChecks=[],reportedIssues=[],reportedQuestion;const calls=[],knowledgeEvents=[],figmaEvents=[];
+ let result='needs-structure-approval',message='Actual fixture checkpoint',checkpoint='Existing frame and next action',held=null,hold=false,stale=false,inspection=null,onlyInspection=false,runError=null,reportedChecks=[],reportedIssues=[],reportedQuestion,echoTarget=true,reportedRootId;const calls=[],knowledgeEvents=[],figmaEvents=[];
  const source={id:'data',resumePin:'source-pin',knowledgeVersion:'hub-v1',skill:{id:'ab-generate-custom-landing',name:'Landing',version:'0.6.0',sha256:'a'.repeat(64),generation:{workflow:FLOW},bodies:{'references/rules/page-layout.md':'Layout recipe.','references/rules/component-selection.md':'Selection recipe.'}},initial:{selectedSkill:{id:'ab-generate-custom-landing'},instructions:{'SKILL.md':'Use Hub.'}},assertCurrent(){if(stale)throw Object.assign(Error('LANDING_DATA_STALE'),{code:'LANDING_DATA_STALE'});}};
  source.fileAccess={hub:'/package/hub',skill:'/package/skill',workflow:'/runtime/workflow.md'};
  if(verification){source.skill.generation.verification={schemaVersion:'apollo.recipe-verification.v1',file:'references/verification.json'};source.skill.bodies['references/verification.json']=JSON.stringify(verification);}
@@ -27,12 +27,12 @@ function fixture(t,verification=null,repairStructure=false){
    }
    input.onEvent({type:'item.completed',item:{id:'readback:'+index,type:'mcp_tool_call',server:'apollo_figma_mcp',tool:'use_figma',status:'completed',result:{content:[{type:'text',text:JSON.stringify({...readback,target:{...context.target,rootNodeId:'30:40',parentNodeId:context.target.pageId}})}]}}});
   }
-  const hasRoot=result!=='needs-input'&&!onlyInspection;if(hasRoot)input.onEvent({type:'item.completed',item:{id:'figma:1',type:'mcp_tool_call',server:'apollo_figma_mcp',tool:'use_figma',status:'completed',result:{content:[{type:'text',text:JSON.stringify({target:{rootNodeId:'30:40',pageId:context.target.pageId,parentNodeId:context.target.placement.sectionId||context.target.pageId,ownerNonce:context.target.ownerNonce}})}]}}});
-  return {result:{status:result,message,rootNodeId:hasRoot?'30:40':null,checkpoint,checks:reportedChecks,issues:reportedIssues,...(reportedQuestion!==undefined?{question:reportedQuestion}:{})},receipt:{usage:{actualInputTokens:10,actualOutputTokens:5}}};
+  const hasRoot=result!=='needs-input'&&!onlyInspection;if(hasRoot&&echoTarget)input.onEvent({type:'item.completed',item:{id:'figma:1',type:'mcp_tool_call',server:'apollo_figma_mcp',tool:'use_figma',status:'completed',result:{content:[{type:'text',text:JSON.stringify({target:{rootNodeId:'30:40',pageId:context.target.pageId,parentNodeId:context.target.placement.sectionId||context.target.pageId,ownerNonce:context.target.ownerNonce}})}]}}});
+  return {result:{status:result,message,rootNodeId:reportedRootId!==undefined?reportedRootId:hasRoot?'30:40':null,checkpoint,checks:reportedChecks,issues:reportedIssues,...(reportedQuestion!==undefined?{question:reportedQuestion}:{})},receipt:{usage:{actualInputTokens:10,actualOutputTokens:5}}};
  }})};
  const service=createDirectLandingService(options),chat=service.create({id:crypto.randomUUID(),fileKey:'FigmaTestFile',pageId:'1:2',placement:{mode:'new-section',sectionId:null}});
  const send=(text='Build a landing')=>service.submit(chat.id,{requestId:crypto.randomUUID(),revision:service.poll(chat.id).revision,text});
- return {root,service,chat,calls,rootCalls,rootValues,options,source,send,knowledgeEvents,figmaEvents,setResult:value=>result=value,setMessage:value=>message=value,setQuestion:value=>reportedQuestion=value,setCheckpoint:value=>checkpoint=value,setChecks:value=>reportedChecks=value,setIssues:value=>reportedIssues=value,setHold:value=>hold=value,release:()=>held?.(),setStale:()=>stale=true,setInspection:(value,only=false)=>{inspection=value;onlyInspection=only;},setError:value=>runError=value};
+ return {root,service,chat,calls,rootCalls,rootValues,options,source,send,knowledgeEvents,figmaEvents,setResult:value=>result=value,setMessage:value=>message=value,setEchoTarget:value=>echoTarget=value,setResultRootId:value=>reportedRootId=value,setQuestion:value=>reportedQuestion=value,setCheckpoint:value=>checkpoint=value,setChecks:value=>reportedChecks=value,setIssues:value=>reportedIssues=value,setHold:value=>hold=value,release:()=>held?.(),setStale:()=>stale=true,setInspection:(value,only=false)=>{inspection=value;onlyInspection=only;},setError:value=>runError=value};
 }
 const absent=context=>({target:{rootNodeId:null,pageId:context.target.pageId,parentNodeId:context.target.placement.sectionId||context.target.pageId,ownerNonce:context.target.ownerNonce},ownedCount:0,matches:[]});
 test('new chats default to B and explicit modes remain pinned after the first message',async t=>{
@@ -707,4 +707,44 @@ test('malformed or misplaced choice payload cannot become an actionable question
  const variants=[{},[],{...clarification,context:'untrusted'},{...clarification,text:''},{...clarification,text:'x'.repeat(1001)},{...clarification,options:clarification.options.slice(0,1)},{...clarification,options:Array(5).fill(clarification.options[0])},{...clarification,options:[clarification.options[0],clarification.options[0]]},{...clarification,options:[{label:' ',description:''},clarification.options[1]]},{...clarification,options:[{label:'a',description:42},clarification.options[1]]},{...clarification,options:[{label:'a',description:'',extra:true},clarification.options[1]]},false,'question'];
  for(const question of variants){const f=fixture(t);f.setResult('needs-input');f.setQuestion(question);f.send();await f.service.settled(f.chat.id);const chat=f.service.poll(f.chat.id);assert.equal(chat.error.code,'LANDING_RESPONSE_INVALID');assert.equal(chat.messages.some(m=>m.question),false);assert.equal(chat.execution.structureApproved,false);}
  for(const status of ['needs-structure-approval','completed','partial']){const f=fixture(t);f.setResult(status);f.setQuestion(clarification);f.send();await f.service.settled(f.chat.id);const chat=f.service.poll(f.chat.id);assert.equal(chat.error.code,'LANDING_RESPONSE_INVALID');assert.equal(chat.messages.some(m=>m.question),false);}
+});
+
+// No source/report IDs from a real run: all roots and owners are synthetic.
+test('fresh host root verifies a quiet resumed turn without an agent target echo',async t=>{
+ for(const status of ['needs-structure-approval','completed'])await t.test(status,async t=>{
+  const f=fixture(t);f.send();await f.service.settled(f.chat.id);const initial=f.service.poll(f.chat.id),resumed=createDirectLandingService(f.options);f.setEchoTarget(false);f.setResult(status);
+  if(status==='completed'){const approval=initial.execution.structureApproval;resumed.structureDecision(initial.id,{requestId:crypto.randomUUID(),revision:initial.revision,approvalId:approval.id,structureHash:approval.structureHash,decision:'approve'});}
+  else resumed.submit(initial.id,{requestId:crypto.randomUUID(),revision:initial.revision,text:'Show the saved structure'});
+  await resumed.settled(initial.id);const chat=resumed.poll(initial.id);assert.equal(chat.error,null);assert.equal(chat.status,status);assert.deepEqual(chat.target,initial.target);assert.equal(f.rootCalls.filter(call=>call.create).length,1);assert(f.rootCalls.slice(2).every(call=>!call.create&&call.rootId===initial.target.rootNodeId));assert.equal(chat.result.ready,false);assert.equal(chat.execution.structureApproved,status==='completed');
+ });
+});
+test('fresh host root and exact recipe claims can offer approval without an agent target echo',async t=>{
+ const f=factFixture(t);f.setEchoTarget(false);f.setResult('partial');f.setCheckpoint('await-host-recipe-verification');f.setChecks([{name:'Pending host check',status:'unknown',evidence:JSON.stringify({ruleId:'measured-tree',assertionId:'width',scope:'30:40'})}]);f.send();await f.service.settled(f.chat.id);const chat=f.service.poll(f.chat.id);assert.equal(chat.error,null);assert.equal(chat.status,'needs-structure-approval');assert.equal(chat.execution.recipeValidation.passed,true);assert.equal(chat.execution.structureApproved,false);assert.equal(chat.execution.structureApproval.status,'pending');
+});
+test('a quiet turn still rejects a declared root different from the fresh host root',async t=>{
+ const f=fixture(t);f.setEchoTarget(false);f.setResultRootId('30:99');f.send();await f.service.settled(f.chat.id);const chat=f.service.poll(f.chat.id);assert.equal(chat.error.code,'LANDING_TARGET_UNCONFIRMED');assert.equal(chat.target.rootNodeId,'30:40');assert.equal(chat.execution.structureApproval,undefined);assert.equal(chat.execution.structureApproved,false);
+});
+
+test('a quiet turn cannot use a missing, foreign, moved or ambiguous root after the CLI',async t=>{
+ const variants=[
+  ['missing',()=>({state:'absent',matches:[]}),'LANDING_TARGET_UNCONFIRMED'],
+  ['foreign owner',value=>({...value,root:{...value.root,owner:'f'.repeat(64)}}),'LANDING_TARGET_CHANGED'],
+  ['another page',value=>({...value,root:{...value.root,pageId:'9:9'}}),'LANDING_TARGET_CHANGED'],
+  ['another parent',value=>({...value,root:{...value.root,parentId:'9:9'}}),'LANDING_TARGET_CHANGED'],
+  ['ambiguous',()=>({state:'ambiguous',matches:['30:40','30:99']}),'LANDING_ROOT_AMBIGUOUS']
+ ];
+ for(const [name,change,code] of variants)await t.test(name,async t=>{
+  const f=fixture(t);f.send();await f.service.settled(f.chat.id);const initial=f.service.poll(f.chat.id),inspect=f.options.rootLifecycle.inspect;
+  f.setEchoTarget(false);let reads=0;
+  f.options.rootLifecycle.inspect=async(input,options)=>{const value=await inspect(input,options);return ++reads===2?change(value):value;};
+  const resumed=createDirectLandingService(f.options);resumed.submit(initial.id,{requestId:crypto.randomUUID(),revision:initial.revision,text:'Show the saved structure'});await resumed.settled(initial.id);
+  const chat=resumed.poll(initial.id);assert.equal(chat.error.code,code);assert.deepEqual(chat.target,initial.target);assert.equal(chat.execution.structureApproved,false);assert.equal(chat.execution.structureApproval.status,'rejected');assert.equal(f.rootCalls.filter(call=>call.create).length,1);assert(f.rootCalls.slice(2).every(call=>!call.create&&call.rootId===initial.target.rootNodeId));
+ });
+});
+
+test('a quiet turn with an empty verified root cannot offer structure approval',async t=>{
+ const f=fixture(t),inspect=f.options.rootLifecycle.inspect;f.setEchoTarget(false);
+ f.options.rootLifecycle.inspect=async(input,options)=>{const value=await inspect(input,options);value.root.children=[];return value;};
+ const service=createDirectLandingService(f.options);service.submit(f.chat.id,{requestId:crypto.randomUUID(),revision:0,text:'Build'});await service.settled(f.chat.id);
+ const chat=service.poll(f.chat.id);assert.equal(chat.error,null);assert.equal(chat.status,'interrupted');assert.equal(chat.target.rootNodeId,'30:40');assert.equal(chat.execution.structureApproval,undefined);assert.equal(chat.execution.structureApproved,false);assert.equal(chat.result.ready,false);assert(chat.result.checks.some(check=>check.status==='unknown'));
 });

@@ -99,7 +99,7 @@ test('Claude timeout waits for an unresponsive process to exit before releasing 
 });
 
 test('Apollo contract explanation selects Claude, serializes requests and removes private workspaces after success/failure', t => {
-  const {root,binary,record}=fixture(t),server=path.resolve(__dirname,'../server.js');
+  const {root,binary,record}=fixture(t),debug=path.join(root,'debug'),server=path.resolve(__dirname,'../server.js');
   const code=`const assert=require('node:assert/strict'),fs=require('node:fs');
 const {callCodexContractExplanation}=require(${JSON.stringify(server)});
 (async()=>{
@@ -110,8 +110,12 @@ let observed=JSON.parse(fs.readFileSync(${JSON.stringify(record)}));
 assert.ok(observed.args.includes('--restricted'));assert.ok(observed.input.startsWith('frozen-packet'));assert.equal(fs.existsSync(observed.cwd),false);
 await assert.rejects(callCodexContractExplanation('auth-error',{}),e=>e.status===401&&e.code==='CLAUDE_AUTH_REQUIRED');
 observed=JSON.parse(fs.readFileSync(${JSON.stringify(record)}));assert.equal(fs.existsSync(observed.cwd),false);
+const debug=${JSON.stringify(debug)},diagnostics=fs.readdirSync(debug).map(name=>require('node:path').join(debug,name,'process-error.json')).filter(file=>fs.existsSync(file));
+assert.equal(diagnostics.length,1);const diagnostic=JSON.parse(fs.readFileSync(diagnostics[0],'utf8'));
+assert.equal(diagnostic.mode,'contract-v4-explanation');assert.equal(diagnostic.code,'CLAUDE_AUTH_REQUIRED');assert.equal(diagnostic.status,401);
 console.log('PASS');})().catch(e=>{console.error(e);process.exitCode=1;});`;
   assert.equal(execFileSync(process.execPath,['-e',code],{cwd:root,env:{PATH:process.env.PATH,
+    APOLLO_CODEX_DEBUG_ROOT:debug,
     APOLLO_CLI_PROVIDER:'claude',CLAUDE_BIN:binary,CODEX_BIN:path.join(root,'missing-codex'),
     CODEX_WORKSPACE:path.join(root,'missing-workspace'),CODEX_DS_AI_HUB:path.join(root,'missing-hub'),
     CODEX_DESIGN_SYSTEM:path.join(root,'missing-ds')},encoding:'utf8'}).trim(),'PASS');
