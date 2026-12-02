@@ -414,7 +414,7 @@ function buildInvocation(request) {
   }));
   const checks = { ...request.checks };
   for (const group of CHECK_GROUPS) {
-    checks[group] = checks[group].map(({ screen, layer, role, text, fixed_text, ...check }) => ({
+    checks[group] = checks[group].map(({ screen, layer, role, text, fixed_text, operation_ids, ...check }) => ({
       ...check,
       source: { path: check.rule.startsWith('глоссарий/') ? GLOSSARY : RULES, ruleId: check.rule },
     }));
@@ -472,6 +472,7 @@ function validateResult(result, prepared) {
   const seen = new Map();
   const findings = [];
   const replacementConflicts = new Set();
+  const contextualNodes = new Set();
   const priorities = { error: 2, warning: 1, info: 0 };
   let unsupported = 0;
   let unbound = 0;
@@ -508,6 +509,7 @@ function validateResult(result, prepared) {
     const fixed = autofixes.get(row.nodeId);
     const codeOwned = !formal && fixed && sources.every(source => source.path === RULES && source.ruleId === fixed.rule)
       ? formalFindings.find(finding => finding.nodeId === row.nodeId && finding.sources[0].ruleId === fixed.rule) : null;
+    if (!formal && !codeOwned) contextualNodes.add(row.nodeId);
     if (seen.has(row.nodeId) && !formal) {
       duplicates += 1;
       continue;
@@ -554,6 +556,30 @@ function validateResult(result, prepared) {
   if (duplicates) coverageGaps.push(`Пропущено повторных замечаний к одному текстовому слою: ${duplicates}.`);
   if (unsafeReplacements) coverageGaps.push(`Скрыто предложений с недопустимыми управляющими символами: ${unsafeReplacements}.`);
   if (replacementConflicts.size) coverageGaps.push(`Не подготовлена общая замена для замечаний к одному слою: ${replacementConflicts.size}.`);
+  const channel = ['ios','android'].includes(prepared.request.platform) ? 'abm' : 'ab';
+  const safeOperations = new Set(['collapse-inner-spaces','nbsp-after-short-word']);
+  const captured = new Map(prepared.request.texts.map(item => [item.node,item.text]));
+  const formalByNode = new Map();
+  for (const check of prepared.request.checks?.findings || []) {
+    if (!formalByNode.has(check.node)) formalByNode.set(check.node,[]);
+    formalByNode.get(check.node).push(check);
+  }
+  const compare = (a,b) => a < b ? -1 : a > b ? 1 : 0;
+  for (const finding of findings) {
+    const checks = formalByNode.get(finding.nodeId) || [];
+    const operationIds = [...new Set(checks.flatMap(check => Array.isArray(check.operation_ids) ? check.operation_ids.filter(id => typeof id === 'string') : []))].sort();
+    const ruleRefs = [...new Map(finding.sources.map(source => {
+      const ref = [source.path,source.ruleId]; return [JSON.stringify(ref),ref];
+    })).values()].sort((a,b) => compare(a[0],b[0]) || compare(a[1],b[1]));
+    // These fields belong to verified checker data, never to the model response.
+    finding.operationIds = operationIds;
+    finding.groupKey = JSON.stringify(['uxw.group.v1',channel,ruleRefs,operationIds]);
+    finding.bulkApplicable = !contextualNodes.has(finding.nodeId) && !replacementConflicts.has(finding.nodeId) &&
+      typeof finding.replacement === 'string' && checks.length > 0 && checks.every(check =>
+        typeof check.text === 'string' && check.text === captured.get(finding.nodeId) && check.text !== check.fixed_text &&
+        check.fixed_text === finding.replacement && Array.isArray(check.operation_ids) && check.operation_ids.length > 0 &&
+        check.operation_ids.every(id => safeOperations.has(id)));
+  }
   const issueNodes = new Set(findings.filter(finding => ['error', 'warning'].includes(finding.priority)).map(finding => finding.nodeId));
   return { skillId: ID, skillVersion: prepared.version, releaseId: prepared.releaseId,
     ...(prepared.excludedTextCount ? { excludedTextCount: prepared.excludedTextCount } : {}),

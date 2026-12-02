@@ -36,12 +36,20 @@ function load(releaseRoot, runtimeRoot) {
     const rules = Array.from(documents[1].matchAll(/^### ([a-z]+\.[a-z]+)$/gm), match => match[1]);
     if (!rules.length || new Set(rules).size !== rules.length) throw Error('Invalid rule IDs');
     const manifestHash = sha(fs.readFileSync(path.join(root, 'manifest.json')));
+    let uxUsed = false;
     return { version:descriptor.version, releaseId:manifest.id, rules, instructions:documents.join('\n\n'),
       cleanVariants:require('../ux-writer').replacementChecker(root,manifest),
+      uxWriterProfile() {
+        uxUsed = true;
+        const ux = JSON.parse(read('skills/ux-writer-v2/manifest.json'));
+        if (ux.id !== 'ux-writer-v2' || typeof ux.version !== 'string') throw Error('Invalid UX Writer profile');
+        return {releaseId:manifest.id,version:ux.version};
+      },
       assertCurrent() {
         if (sha(fs.readFileSync(path.join(root, 'manifest.json'))) !== manifestHash) throw Error('Changed release');
         read(descriptorPath);
         for (const file of FILES) read(prefix + file);
+        if (uxUsed) read('skills/ux-writer-v2/manifest.json');
       } };
   } catch { throw error('TEXT_REVIEWER_DATA_REQUIRED'); }
 }

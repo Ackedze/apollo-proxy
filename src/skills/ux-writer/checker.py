@@ -79,16 +79,28 @@ def check_glossary(texts, glossary, known_roles):
 
 
 def autofix(text, role):
-    notes, s = [], text
+    fixed, notes, _ = _autofix(text, role)
+    return fixed, notes
 
-    def sub(rx, repl, note, flags=0):
+
+def _autofix(text, role):
+    notes, s = [], text
+    operation_ids = set()
+
+    def commit(value, operation_id='other-autofix'):
         nonlocal s
+        if value == s:
+            return False
+        s = value
+        operation_ids.add(operation_id)
+        return True
+
+    def sub(rx, repl, note, flags=0, operation_id='other-autofix'):
         new, n = re.subn(rx, repl, s, flags=flags)
-        if n and new != s:
-            s = new
+        if n and commit(new, operation_id):
             notes.append(note)
 
-    sub(r'(?<=\S) {2,}(?=\S)', ' ', copy['doubleSpace'])
+    sub(r'(?<=\S) {2,}(?=\S)', ' ', copy['doubleSpace'], operation_id='collapse-inner-spaces')
     sub(r'"([^"\n]+)"', '«\\1»', copy['curlyQuotes'])
     sub(r'\b(' + MONTHS_SHORT + r')\.', r'\1', copy['monthPeriod'], re.I)
     sub(r'\b(' + DAYS_SHORT + r')\.(?=\s|$)', r'\1', copy['dayPeriod'], re.I)
@@ -107,8 +119,7 @@ def autofix(text, role):
     def phone(m):
         return m.group(0).replace(' ', NBSP)
     new = re.sub(r'(?:\+7|8)(?: \d{3} \d{3} \d{2} \d{2})', phone, s)
-    if new != s:
-        s = new
+    if commit(new):
         notes.append(copy['phoneSpaces'])
     def regroup(m):
         num, tail = m.group(1), m.group(2)
@@ -121,8 +132,7 @@ def autofix(text, role):
     new = re.sub(r'(?<![\d,.\u00a0])(\d{1,3}(?:[ \u202f]\d{3})+)(?![\d\u00a0])()', regroup, new)
     if role == 'amount':
         new = re.sub(r'(?<![\d,.])(\d{5,})(?![\d])()', regroup, new)
-    if new != s:
-        s = new
+    if commit(new):
         notes.append(copy['numberGroups'])
     sub(r'(?<=\d)[ \u00a0]*(?=₽)', NNBSP, copy['rubleSpace'])
     sub(r'(?<=млн|лрд|рлн)[ \u00a0]+(?=₽)', NNBSP, copy['rubleSpace'])
@@ -142,31 +152,31 @@ def autofix(text, role):
             glued.append(w)
             return w + NBSP
         return m.group(0)
-    s = GLUE_RX.sub(glue, s)
+    commit(GLUE_RX.sub(glue, s), 'nbsp-after-short-word')
     if glued:
         uniq = list(dict.fromkeys(glued))
         notes.append(copy['gluePrefix'] + ', '.join(f'«{w}»' for w in uniq))
     if role in CAPITAL_ROLES and re.match(r'^\s*[а-яё]', s):
         i = len(s) - len(s.lstrip())
-        s = s[:i] + s[i].upper() + s[i + 1:]
+        commit(s[:i] + s[i].upper() + s[i + 1:])
         notes.append(copy['leadingCapital'])
     if role in NO_DOT_ROLES and re.search(r'(?<!\.)\.\s*$', s) and not re.search(r'\b(?:т\.\s?д|т\.\s?п|др|руб|г|ул|д)\.\s*$', s):
-        s = re.sub(r'\.\s*$', '', s)
+        commit(re.sub(r'\.\s*$', '', s))
         notes.append(copy['trailingPeriod'])
-    return s, list(dict.fromkeys(notes))
+    return s, list(dict.fromkeys(notes)), sorted(operation_ids)
 
 
 def check_autofix(texts):
     findings, fixed_map = [], {}
     for t in texts:
-        fixed, notes = autofix(t['text'], t.get('role'))
+        fixed, notes, operation_ids = _autofix(t['text'], t.get('role'))
         fixed_map[id(t)] = fixed
         if not notes or fixed == t['text']:
             continue
         findings.append(item(t, type=copy['typographyType'], rule=copy['autofixRule'],
                              severity='🟡', found='; '.join(notes),
                              write='; '.join(notes).capitalize(), fixed_text=fixed,
-                             context=''))
+                             context='', operation_ids=operation_ids))
     return findings, fixed_map
 
 

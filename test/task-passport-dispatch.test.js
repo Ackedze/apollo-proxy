@@ -7,18 +7,33 @@ const path = require('node:path');
 const Module = require('node:module');
 const { fork, execFileSync } = require('node:child_process');
 const { once } = require('node:events');
+const { createHash } = require('node:crypto');
 const proxyRoot = path.resolve(process.env.APOLLO_TEST_PROXY_ROOT || path.join(__dirname,'..'));
 const apolloRoot = path.resolve(__dirname,'../../../projects/Apollo');
-const gitFile = file => execFileSync('git',['show','HEAD:'+file],{cwd:apolloRoot,encoding:'utf8'});
+const legacyCommit = '0cecf7b1df4d5a0c00c86e24f6a1380073b39646';
+const legacyPins = {
+  'package.json':[1846,'3c1536d0cc237bd418d0b0a240386e162bdc94708b13f82f94a958ae98dda4a5'],
+  'src/skills/task-passport/client.js':[10650,'ff881c0ce3e6194d592e42ffae6c643306bcd5bda7d939d88ab10de7f6e94d43'],
+  'src/skills/task-passport/protocol.js':[2925,'d92628239b5e8e858ecaab4a6be602ebe7b3b56d7a9251be21b71b66d9e0ab23'],
+  'src/design-check/opaque-id.js':[808,'3dfd9ec278c0f2c0207815f3fb0136bcb46234c5c8b53cb7d9a03fc60fc705bc'],
+};
+const gitFile = file => {
+  const bytes=execFileSync('git',['show',legacyCommit+':'+file],{cwd:apolloRoot});
+  assert.deepEqual([bytes.length,createHash('sha256').update(bytes).digest('hex')],legacyPins[file],'legacy client input drift: '+file);
+  return bytes.toString('utf8');
+};
 const clientVersion = JSON.parse(gitFile('package.json')).version;
-const clientFile = path.join(apolloRoot,'src/skills/task-passport/client.js');
-const clientModule = new Module(clientFile,module);
-clientModule.filename = clientFile;clientModule.paths = Module._nodeModulePaths(path.dirname(clientFile));
-for (const file of ['src/skills/task-passport/protocol.js','src/design-check/opaque-id.js']) {
-  assert.equal(fs.readFileSync(path.join(apolloRoot,file),'utf8'),gitFile(file),'client dependency drift: '+file);
+const legacyModules = new Map();
+function loadLegacy(file) {
+  if(legacyModules.has(file))return legacyModules.get(file).exports;
+  assert(Object.hasOwn(legacyPins,file),'unexpected legacy dependency: '+file);
+  const filename=path.join(apolloRoot,file),loaded=new Module(filename,module);
+  loaded.filename=filename;
+  // Never import the mutable v2 protocol while testing the committed v1 client.
+  loaded.require=name=>loadLegacy(path.relative(apolloRoot,path.resolve(path.dirname(filename),name+'.js')).split(path.sep).join('/'));
+  legacyModules.set(file,loaded);loaded._compile(gitFile(file),filename);return loaded.exports;
 }
-clientModule._compile(gitFile('src/skills/task-passport/client.js'),clientFile);
-const { createTaskPassportClient } = clientModule.exports;
+const { createTaskPassportClient } = loadLegacy('src/skills/task-passport/client.js');
 const input = {schemaVersion:'apollo.task-passport.v1',brief:'Доработка платежей',snapshot:{name:'Флоу',screens:[
   {id:'s1',name:'Платёж',box:[0,0,400,800],texts:['Оплатить'],buttons:['Оплатить'],components:[]},
 ],links:[],notes:[]}};

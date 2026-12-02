@@ -31,6 +31,12 @@ for custom in ["https://example.test/own.json", prefix+"apollo/proxy-releases/1.
 }
 precondition(DataChannelMigration.replacement(configured:nil,bundled:bundled,previousRuntimeIDs:[]) == bundled)
 precondition(DataChannelMigration.replacement(configured:"",bundled:bundled,previousRuntimeIDs:[]) == bundled)
+let testChannel=prefix+"apollo/channels/editorial-test/data-packages/current.json"
+precondition(DataChannelMigration.replacement(configured:bundled,bundled:testChannel,previousRuntimeIDs:[]) == testChannel)
+precondition(DataChannelMigration.replacement(configured:testChannel,bundled:bundled,previousRuntimeIDs:[]) == bundled)
+precondition(DataChannelMigration.replacement(configured:testChannel,bundled:testChannel,previousRuntimeIDs:[]) == nil)
+precondition(DataChannelMigration.replacement(configured:"https://example.test/own.json",bundled:testChannel,previousRuntimeIDs:[]) == nil)
+precondition(DataChannelMigration.replacement(configured:nil,bundled:testChannel,previousRuntimeIDs:[]) == testChannel)
 let status=try JSONDecoder().decode(KnowledgeCommandStatus.self,from:Data("{\\"current\\":null,\\"runtimeMigrationRequired\\":true,\\"activationRequired\\":false}".utf8))
 precondition(status.runtimeMigrationRequired == true && status.activationRequired == false && status.current == nil)
 print("channel migration PASS")

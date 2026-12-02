@@ -4,6 +4,7 @@ const p = require('./profile');
 const { randomUUID, timingSafeEqual } = require('node:crypto');
 const openRouter = require('../ux-writer/openrouter');
 const WIRE = 'apollo.task-passport.v1';
+const WIRE_V2 = p.WIRE_V2;
 const ROUTE = '/skills/task-passport/runs';
 const KEY = 'X-Apollo-Task-Passport-Key';
 const MAX_BYTES = 160 * 1024;
@@ -18,7 +19,7 @@ const invalid = () => { throw error('TASK_PASSPORT_RESPONSE_INVALID'); };
 const fieldIds = new Set(p.FIELDS.map(([id]) => id));
 
 function validateInput(body) {
-  if (!exact(body, ['schemaVersion','brief','snapshot']) || body.schemaVersion !== WIRE ||
+  if (!exact(body, ['schemaVersion','brief','snapshot']) || ![WIRE,WIRE_V2].includes(body.schemaVersion) ||
       typeof body.brief !== 'string' || body.brief.length > 8000 || body.brief.includes('\0') ||
       Buffer.byteLength(JSON.stringify(body)) > MAX_BYTES) return false;
   const facts = body.snapshot;
@@ -36,15 +37,22 @@ function validateInput(body) {
       link.signal === 'connector' && (link.from === null && ids.has(link.to) || link.to === null && ids.has(link.from))));
 }
 
-function validateResult(raw, { brief, snapshot }) {
-  if (!exact(raw,['status','items','links','questions']) ||
-      raw.status !== 'draft' || !array(raw.questions, 32, value => text(value, 500)) ||
+function validateResult(raw, { brief, snapshot, schemaVersion }) {
+  const v2 = schemaVersion === WIRE_V2;
+  if (!exact(raw,v2 ? ['status','items','links','questions','fields'] : ['status','items','links','questions']) ||
+      !(v2 ? ['draft','brief_insufficient'].includes(raw.status) : raw.status === 'draft') ||
+      v2 && (!exact(raw.fields,p.CONTEXT_FIELDS) || !Object.values(raw.fields).every(state => p.FIELD_STATES.includes(state))) ||
+      !array(raw.questions, 32, value => text(value, 500)) ||
       !array(raw.links, 80, link => exact(link,['from','to','signal']) &&
         text(link.from, 4) && text(link.to, 4) && p.SIGNALS.includes(link.signal)) ||
       !array(raw.items, 100, item => exact(item,['field','value','source','screenId','quote']) &&
         fieldIds.has(item.field) && text(item.value, 1200) && ['brief','layout','hypothesis'].includes(item.source) &&
         (item.screenId === null || text(item.screenId, 4)) && (item.quote === null || text(item.quote, 400)))) invalid();
   const questions = [...new Set(raw.questions.map(q => q.trim()))];
+  if (v2 && raw.status === 'brief_insufficient') {
+    if (!questions.length || raw.items.length || raw.links.length || Object.values(raw.fields).some(state => state !== 'missing')) invalid();
+    return {status:'brief_insufficient',questions};
+  }
   const briefText = clean(brief);
   const screens = new Map(snapshot.screens.map(s => [s.id, s]));
   const items = new Map();
@@ -57,7 +65,10 @@ function validateResult(raw, { brief, snapshot }) {
     let supported = item.screenId === null || !!screen;
     if (p.BRIEF_ONLY.has(item.field)) supported &&= item.source === 'brief';
     if (['job','mechanics'].includes(item.field)) supported &&= item.source === 'hypothesis';
-    if (item.source === 'brief') supported &&= item.screenId === null && !!quote && briefText.includes(quote);
+    if (item.source === 'brief') {
+      supported &&= item.screenId === null && !!quote && briefText.includes(quote);
+      if (v2 && literal) supported &&= clean(item.value) === quote;
+    }
     if (item.source === 'layout') {
       supported &&= !!quote && !!quotes?.some(s => clean(s).includes(quote));
       if (literal) supported &&= clean(item.value) === quote && quotes?.some(s => clean(s) === quote);
@@ -68,6 +79,13 @@ function validateResult(raw, { brief, snapshot }) {
     const existing = items.get(item.field);
     if (!existing.some(value => JSON.stringify(value) === JSON.stringify(row))) existing.push(row);
   }
+  const fields = v2 ? Object.fromEntries(p.CONTEXT_FIELDS.map(field => {
+    const grounded = items.get(field)?.some(item => ['brief','layout'].includes(item.source) && item.quote);
+    return [field,grounded ? raw.fields[field] : 'missing'];
+  })) : null;
+  if (v2 && !['task_type','origin','goal'].some(field => fields[field] === 'grounded')) {
+    return {status:'brief_insufficient',questions:questions.length ? questions : ['Уточните тип и предмет задачи, конкретную цель бизнеса или откуда приходит пользователь.']};
+  }
   const links = new Map();
   const observedLinks = snapshot.links.filter(link => screens.has(link.from) && screens.has(link.to));
   for (const link of observedLinks.concat(raw.links)) {
@@ -77,7 +95,8 @@ function validateResult(raw, { brief, snapshot }) {
     const key = link.from + '>' + link.to;
     const rank = p.SIGNALS.indexOf(link.signal);
     if (links.has(key) && links.get(key).rank <= rank) continue;
-    links.set(key, { rank, source:observed ? 'layout' : 'hypothesis',
+    links.set(key, { rank, from:link.from, to:link.to, signal:link.signal,
+      confidence:rank <= 3 ? 'high' : rank <= 5 ? 'medium' : 'low', confirmation:observed ? 'observed' : 'unconfirmed', source:observed ? 'layout' : 'hypothesis',
       value:from.name + ' → ' + to.name + ' (' + p.SIGNAL_LABELS[rank] + (link.signal === 'geometry' ? ' — проверьте' : '') + ')' });
   }
   const paths = Array.from(links.values(), ({source,value}) => ({source,value,screen:null,quote:null}));
@@ -100,7 +119,10 @@ function validateResult(raw, { brief, snapshot }) {
     label, items:items.get(id)?.length ? items.get(id) :
       p.OPTIONAL.has(id) || id === 'questions' ? [row('Не указано')] : [row('Нужно заполнить','missing')],
   })) }));
-  return { status: 'draft', sections };
+  return { status: 'draft', sections, ...(v2 ? {editorialContext:{
+    readiness:p.CONTEXT_FIELDS.every(field => fields[field] === 'grounded') ? 'sufficient' : 'insufficient', fields,
+    links:Array.from(links.values(),({from,to,signal,confidence,confirmation}) => ({from,to,signal,confidence,confirmation})),
+  }} : {}) };
 }
 
 function mount(app, { approval, invoke = openRouter.completeStructured, agent, journal, enter, onFailure = () => {} }) {
@@ -113,18 +135,27 @@ function mount(app, { approval, invoke = openRouter.completeStructured, agent, j
     return run && keyValid(key) && openRouter.allowsLocalRequest(req) &&
       timingSafeEqual(Buffer.from(key), Buffer.from(run.key)) ? run : null;
   }
+  app.get('/skills/task-passport/status', (req,res) => {
+    if (!openRouter.allowsLocalRequest(req)) return send(res,403,{error:'OPENROUTER_LOCAL_REQUEST_REQUIRED'});
+    return send(res,200,{schemaVersions:[WIRE,WIRE_V2]});
+  });
   app.post(ROUTE, (req,res) => {
     const key = req.get(KEY);
     if (!openRouter.allowsLocalRequest(req)) return send(res,403,{error:'OPENROUTER_LOCAL_REQUEST_REQUIRED'});
+    const v2 = req.body?.schemaVersion === WIRE_V2;
+    if (v2) {
+      if (!keyValid(key) || !validateInput(req.body)) return send(res,400,{error:'TASK_PASSPORT_INPUT_INVALID'});
+      if (p.briefRequired(req.body.brief)) return send(res,400,{error:'TASK_PASSPORT_BRIEF_REQUIRED'});
+    }
     if (!approval && typeof agent?.invoke !== 'function') return send(res,503,{error:'TASK_PASSPORT_AGENT_UNAVAILABLE'});
-    if (!keyValid(key) || !validateInput(req.body)) return send(res,400,{error:'TASK_PASSPORT_INPUT_INVALID'});
+    if (!v2 && (!keyValid(key) || !validateInput(req.body))) return send(res,400,{error:'TASK_PASSPORT_INPUT_INVALID'});
     const leave = enter();
     if (!leave) return send(res,429,{error:'TASK_PASSPORT_BUSY'});
     if (runs.size >= 16) runs.delete(runs.keys().next().value);
 
     const input = req.body, controller = new AbortController();
     const id = 'run_' + randomUUID();
-    const run = { key, controller, view:{ schemaVersion:WIRE, skillVersion:p.VERSION, id,
+    const run = { key, controller, view:{ schemaVersion:input.schemaVersion, skillVersion:v2 ? p.VERSION_V2 : p.VERSION, id,
       provider:approval ? 'openrouter' : agent.provider,
       status:approval ? 'awaiting_approval' : 'analyzing' } };
     runs.set(id,run);
@@ -141,7 +172,7 @@ function mount(app, { approval, invoke = openRouter.completeStructured, agent, j
         try {
           const raw = await (approval ? invoke : agent.invoke)({
             key:apiKey, prompt:p.promptFor(input), cancellation:signal,
-            format:{name:'task_passport_v1',schema:p.schema,invalidCode:'TASK_PASSPORT_RESPONSE_INVALID'},
+            format:{name:v2 ? 'task_passport_v2' : 'task_passport_v1',schema:v2 ? p.schemaV2 : p.schema,invalidCode:'TASK_PASSPORT_RESPONSE_INVALID'},
             onUsage:usage => tracked?.event({type:'turn.completed',usage}),
           });
           signal.throwIfAborted();
@@ -181,4 +212,4 @@ function mount(app, { approval, invoke = openRouter.completeStructured, agent, j
   });
 }
 
-module.exports = { WIRE, KEY, mount, validateInput, validateResult };
+module.exports = { WIRE, WIRE_V2, KEY, mount, validateInput, validateResult };

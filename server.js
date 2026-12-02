@@ -1103,6 +1103,9 @@ require('./src/skills/task-passport').mount(app, {
 });
 const textReviewerRuntime = require('./src/skills/text-reviewer').mount(app, {
   approval: openRouterApproval,
+  agent: { provider:CLI_PROVIDER, model:AGENT_MODEL || CLI_PROVIDER,
+    assertAvailable:() => require('./src/cli-agent').assertLocalAgent(CLI_PROVIDER),
+    invoke:require('./src/skills/text-reviewer/agent').createAgentInvoker() },
   approvalSupported: process.env.APOLLO_TEXT_REVIEWER_APPROVAL === '1',
   loadSkill: () => require('./src/skills/text-reviewer/profile').load(process.env.APOLLO_RELEASE_ROOT, process.env.APOLLO_PROJECT_ROOT),
   journal: tokenJournal,

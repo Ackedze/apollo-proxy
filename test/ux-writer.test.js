@@ -7,6 +7,8 @@ const os = require('node:os');
 const path = require('node:path');
 const { fork } = require('node:child_process');
 const ux = require('../src/skills/ux-writer');
+// Additive host metadata is checked separately; retain every legacy payload assertion.
+const legacyFindings = rows => rows.map(({groupKey,operationIds,bulkApplicable,...finding}) => finding);
 const releases = require('../src/data-release');
 const { validateCodexReportRequest } = require('../src/reports/request');
 const { generationPackages } = require('../src/skills/catalog');
@@ -502,7 +504,7 @@ test('UX-writer retains independently verified findings and flags omitted citati
   const unsupported = { ...row, nodeId: '1:3', sources: [{ path, ruleId: 'Придуманный заголовок' }] };
   const prepared = { request };
   const result = ux.validateResult({ findings: [unsupported, accepted] }, prepared);
-  assert.deepEqual(result.findings, [accepted]);
+  assert.deepEqual(legacyFindings(result.findings), [accepted]);
   assert.deepEqual(result.coverageGaps, ['Уже известное ограничение', 'Замечаний без подтверждённой ссылки на правило: 1.']);
   assert.deepEqual(request.coverageGaps, ['Уже известное ограничение']);
   assert.throws(() => ux.validateResult({ findings: [unsupported] }, prepared), { code: 'UX_WRITER_RESPONSE_INVALID' });
@@ -520,7 +522,7 @@ test('UX-writer retains known layers and reports each skipped unbound finding, i
   const unknown = { ...known, nodeId: 'outside' };
   const another = { ...known, nodeId: '1:3' };
   const mixed = ux.validateResult({ findings: [known, unknown, another] }, prepared);
-  assert.deepEqual(mixed.findings, [known, another]);
+  assert.deepEqual(legacyFindings(mixed.findings), [known, another]);
   assert.deepEqual(mixed.coverageGaps, [
     'Уже известное ограничение', 'Пропущено замечаний без привязки к текстовому слою: 1.',
   ]);
@@ -554,7 +556,7 @@ test('UX-writer retains the first verified finding per layer and reports duplica
   const findings = [first, duplicate, other, duplicate];
   const raw = JSON.stringify(findings);
   const result = ux.validateResult({ findings }, { request });
-  assert.deepEqual(result.findings, [first, other]);
+  assert.deepEqual(legacyFindings(result.findings), [first, other]);
   assert.deepEqual(result.coverageGaps, [
     'Уже известное ограничение', 'Пропущено повторных замечаний к одному текстовому слою: 2.',
   ]);
@@ -564,7 +566,7 @@ test('UX-writer retains the first verified finding per layer and reports duplica
   const unsupported = { ...first, sources: [{ path, ruleId: 'Несуществующее правило' }] };
   for (const rows of [[unsupported, first, other], [first, unsupported, other]]) {
     const verified = ux.validateResult({ findings: rows }, { request });
-    assert.deepEqual(verified.findings, [first, other]);
+    assert.deepEqual(legacyFindings(verified.findings), [first, other]);
     assert.deepEqual(verified.coverageGaps, [
       'Уже известное ограничение', 'Замечаний без подтверждённой ссылки на правило: 1.',
     ]);
@@ -715,7 +717,7 @@ test('UX-writer accepts checker evidence only for the layer and rule actually ch
   const source = { path: ux.RULES, ruleId };
   const row = { nodeId: '1:2', priority: 'info', category: 'Гигиена макета',
     message: 'Прозрачный слой', replacement: null, sources: [source] };
-  assert.deepEqual(ux.validateResult({ findings: [row] }, prepared).findings, [row]);
+  assert.deepEqual(legacyFindings(ux.validateResult({ findings: [row] }, prepared).findings), [row]);
   assert.deepEqual(JSON.parse(input).checks.hygiene[0].source, source);
   for (const invalid of [
     { ...row, nodeId: '1:4' },
@@ -727,7 +729,7 @@ test('UX-writer accepts checker evidence only for the layer and rule actually ch
     });
   }
   const duplicates = ux.validateResult({ findings: [row, row] }, prepared);
-  assert.deepEqual(duplicates.findings, [row]);
+  assert.deepEqual(legacyFindings(duplicates.findings), [row]);
   assert.deepEqual(duplicates.coverageGaps, ['Пропущено повторных замечаний к одному текстовому слою: 1.']);
 });
 

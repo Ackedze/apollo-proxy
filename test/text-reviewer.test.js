@@ -39,7 +39,8 @@ function packageFixture(t) {
   for (const skill of ['text-reviewer','ux-writer-v2']) {
     const descriptor=JSON.parse(fs.readFileSync(path.join(source,skill,'manifest.json')));
     for (const entry of ['manifest.json',...descriptor.files.map(f => f.path)]) {
-      const file='skills/'+skill+'/'+entry, bytes=fs.readFileSync(path.join(source,skill,entry));
+      const file='skills/'+skill+'/'+entry, bytes=skill === 'text-reviewer' && entry === 'manifest.json' ?
+        Buffer.from(JSON.stringify({...descriptor,version:'0.2.0'})) : fs.readFileSync(path.join(source,skill,entry));
       const dest=path.join(releaseRoot,file);
       fs.mkdirSync(path.dirname(dest),{recursive:true}); fs.writeFileSync(dest,bytes);
       manifest.files.push({file,bytes:bytes.length,sha256:data.sha(bytes)});

@@ -1,0 +1,1424 @@
+{
+  "cases": [
+    {
+      "id": "nbsp-short-word",
+      "texts": [
+        {
+          "node": "10:1",
+          "role": "caption",
+          "text": "Документы в архиве"
+        }
+      ],
+      "expectedFixed": {
+        "10:1": "Документы в архиве"
+      },
+      "expectedProbeOperations": {
+        "10:1": [
+          "nbsp-after-short-word"
+        ]
+      },
+      "expectedFinal": {
+        "10:1": "Документы в архиве"
+      },
+      "expectedContract": {
+        "bulkApplicable": true,
+        "reason": "allowlisted_only"
+      }
+    },
+    {
+      "id": "nbsp-without-gluing-words",
+      "texts": [
+        {
+          "node": "10:2",
+          "role": "caption",
+          "text": "Для кого"
+        }
+      ],
+      "expectedFixed": {
+        "10:2": "Для кого"
+      },
+      "expectedProbeOperations": {
+        "10:2": [
+          "nbsp-after-short-word"
+        ]
+      },
+      "expectedFinal": {
+        "10:2": "Для кого"
+      },
+      "expectedContract": {
+        "bulkApplicable": true,
+        "reason": "allowlisted_only"
+      }
+    },
+    {
+      "id": "collapse-interior-spaces",
+      "texts": [
+        {
+          "node": "10:3",
+          "role": "caption",
+          "text": "Документы   готовы"
+        }
+      ],
+      "expectedFixed": {
+        "10:3": "Документы готовы"
+      },
+      "expectedProbeOperations": {
+        "10:3": [
+          "collapse-inner-spaces"
+        ]
+      },
+      "expectedFinal": {
+        "10:3": "Документы готовы"
+      },
+      "expectedContract": {
+        "bulkApplicable": true,
+        "reason": "allowlisted_only"
+      }
+    },
+    {
+      "id": "two-allowed-operations",
+      "texts": [
+        {
+          "node": "10:4",
+          "role": "caption",
+          "text": "Документы   в   архиве"
+        }
+      ],
+      "expectedFixed": {
+        "10:4": "Документы в архиве"
+      },
+      "expectedProbeOperations": {
+        "10:4": [
+          "collapse-inner-spaces",
+          "nbsp-after-short-word"
+        ]
+      },
+      "expectedFinal": {
+        "10:4": "Документы в архиве"
+      },
+      "expectedContract": {
+        "bulkApplicable": true,
+        "reason": "allowlisted_only"
+      }
+    },
+    {
+      "id": "already-nbsp-no-operation",
+      "texts": [
+        {
+          "node": "10:5",
+          "role": "caption",
+          "text": "Документы в архиве"
+        }
+      ],
+      "expectedFixed": {
+        "10:5": null
+      },
+      "expectedProbeOperations": {
+        "10:5": []
+      },
+      "expectedFinal": {},
+      "expectedContract": {
+        "bulkApplicable": false,
+        "reason": "no_changed_operation"
+      }
+    },
+    {
+      "id": "leading-spaces-preserved",
+      "texts": [
+        {
+          "node": "10:6",
+          "role": "caption",
+          "text": "  Документы готовы"
+        }
+      ],
+      "expectedFixed": {
+        "10:6": null
+      },
+      "expectedProbeOperations": {
+        "10:6": []
+      },
+      "expectedFinal": {},
+      "expectedContract": {
+        "bulkApplicable": false,
+        "reason": "not_interior_spaces"
+      }
+    },
+    {
+      "id": "mixed-context-conflicting-replacement",
+      "texts": [
+        {
+          "node": "10:7",
+          "role": "caption",
+          "text": "Оплатить в банке"
+        }
+      ],
+      "modelFindings": [
+        {
+          "nodeId": "10:7",
+          "priority": "warning",
+          "category": "Редполитика",
+          "message": "Контекстная смена действия требует отдельного решения.",
+          "replacement": "Подписать в банке",
+          "sources": [
+            {
+              "path": "references/rules.md",
+              "ruleId": "3. Стиль"
+            }
+          ]
+        }
+      ],
+      "expectedFixed": {
+        "10:7": "Оплатить в банке"
+      },
+      "expectedProbeOperations": {
+        "10:7": [
+          "nbsp-after-short-word"
+        ]
+      },
+      "expectedFinal": {
+        "10:7": null
+      },
+      "expectedCoverageGaps": 1,
+      "expectedContract": {
+        "bulkApplicable": false,
+        "reason": "context_and_conflict"
+      }
+    },
+    {
+      "id": "mixed-context-same-formal-after",
+      "texts": [
+        {
+          "node": "10:8",
+          "role": "caption",
+          "text": "Оплатить в банке"
+        }
+      ],
+      "modelFindings": [
+        {
+          "nodeId": "10:8",
+          "priority": "info",
+          "category": "Редполитика",
+          "message": "Нужно подтвердить контекст действия; одинаковый вариант не закрывает вопрос.",
+          "replacement": "Оплатить в банке",
+          "sources": [
+            {
+              "path": "references/rules.md",
+              "ruleId": "3. Стиль"
+            }
+          ]
+        }
+      ],
+      "expectedFixed": {
+        "10:8": "Оплатить в банке"
+      },
+      "expectedProbeOperations": {
+        "10:8": [
+          "nbsp-after-short-word"
+        ]
+      },
+      "expectedFinal": {
+        "10:8": "Оплатить в банке"
+      },
+      "expectedContract": {
+        "bulkApplicable": false,
+        "reason": "context_contribution_even_when_after_matches"
+      }
+    },
+    {
+      "id": "source-extra-ordinary-space",
+      "texts": [
+        {
+          "node": "10:9",
+          "role": "caption",
+          "text": "Для кого"
+        }
+      ],
+      "currentTexts": {
+        "10:9": "Для  кого"
+      },
+      "expectedFixed": {
+        "10:9": "Для кого"
+      },
+      "expectedProbeOperations": {
+        "10:9": [
+          "nbsp-after-short-word"
+        ]
+      },
+      "expectedFinal": {
+        "10:9": "Для кого"
+      },
+      "expectedContract": {
+        "bulkApplicable": false,
+        "freshness": "stale",
+        "reason": "before_mismatch_despite_same_after"
+      }
+    },
+    {
+      "id": "source-space-becomes-nbsp",
+      "texts": [
+        {
+          "node": "10:10",
+          "role": "caption",
+          "text": "Для кого"
+        }
+      ],
+      "currentTexts": {
+        "10:10": "Для кого"
+      },
+      "expectedFixed": {
+        "10:10": "Для кого"
+      },
+      "expectedProbeOperations": {
+        "10:10": [
+          "nbsp-after-short-word"
+        ]
+      },
+      "expectedFinal": {
+        "10:10": "Для кого"
+      },
+      "expectedContract": {
+        "bulkApplicable": false,
+        "freshness": "stale",
+        "reason": "raw_before_changed_by_nbsp"
+      }
+    },
+    {
+      "id": "empty-model-keeps-formal",
+      "texts": [
+        {
+          "node": "10:11",
+          "role": "caption",
+          "text": "Для кого"
+        }
+      ],
+      "modelFindings": [],
+      "expectedFixed": {
+        "10:11": "Для кого"
+      },
+      "expectedProbeOperations": {
+        "10:11": [
+          "nbsp-after-short-word"
+        ]
+      },
+      "expectedFinal": {
+        "10:11": "Для кого"
+      },
+      "expectedContract": {
+        "bulkApplicable": true,
+        "reason": "formal_not_repeated_by_model"
+      }
+    },
+    {
+      "id": "mechanical-model-echo-is-code-owned",
+      "texts": [
+        {
+          "node": "10:19",
+          "role": "caption",
+          "text": "Для кого"
+        }
+      ],
+      "modelFindings": [
+        {
+          "nodeId": "10:19",
+          "priority": "warning",
+          "category": "Типографика",
+          "message": "Повтор механической находки моделью.",
+          "replacement": "Для кого",
+          "sources": [
+            {
+              "path": "references/checker-rules.json",
+              "ruleId": "гайд/автоисправления"
+            }
+          ]
+        }
+      ],
+      "expectedFixed": {
+        "10:19": "Для кого"
+      },
+      "expectedProbeOperations": {
+        "10:19": [
+          "nbsp-after-short-word"
+        ]
+      },
+      "expectedFinal": {
+        "10:19": "Для кого"
+      },
+      "expectedContract": {
+        "bulkApplicable": true,
+        "reason": "pure_echo_stays_owned_by_checker"
+      }
+    },
+    {
+      "id": "zero-findings-overlay-partial",
+      "texts": [],
+      "unverifiedTexts": [
+        {
+          "nodeId": "10:12",
+          "reason": "Текст не проверен из-за overlay."
+        }
+      ],
+      "coverageGaps": [
+        "Область содержит перекрытие."
+      ],
+      "expectedFixed": {},
+      "expectedProbeOperations": {},
+      "expectedFinal": {},
+      "expectedCoverageGaps": 1,
+      "expectedContract": {
+        "bulkApplicable": false,
+        "coverage": "partial",
+        "outcome": "unknown",
+        "gatePass": false,
+        "reason": "zero_findings_is_not_complete_coverage"
+      }
+    },
+    {
+      "id": "zero-findings-missing-source",
+      "texts": [
+        {
+          "node": "10:13",
+          "role": "caption",
+          "text": "Документы"
+        }
+      ],
+      "coverageGaps": [
+        "Не найдено применимое правило паттерна."
+      ],
+      "expectedFixed": {
+        "10:13": null
+      },
+      "expectedProbeOperations": {
+        "10:13": []
+      },
+      "expectedFinal": {},
+      "expectedCoverageGaps": 1,
+      "expectedContract": {
+        "bulkApplicable": false,
+        "coverage": "partial",
+        "outcome": "unknown",
+        "gatePass": false,
+        "reason": "missing_rule_is_not_passed"
+      }
+    },
+    {
+      "id": "contextual-glossary-replacement",
+      "texts": [
+        {
+          "node": "10:14",
+          "role": "button",
+          "text": "Далее"
+        }
+      ],
+      "modelFindings": [
+        {
+          "nodeId": "10:14",
+          "priority": "warning",
+          "category": "Глоссарий",
+          "message": "Вариант зависит от подтверждения контекста онбординга.",
+          "replacement": "Дальше",
+          "sources": [
+            {
+              "path": "references/glossary.json",
+              "ruleId": "глоссарий/кнопки"
+            }
+          ]
+        }
+      ],
+      "expectedFixed": {
+        "10:14": null
+      },
+      "expectedProbeOperations": {
+        "10:14": []
+      },
+      "expectedFinal": {
+        "10:14": "Дальше"
+      },
+      "expectedContract": {
+        "bulkApplicable": false,
+        "reason": "glossary_context_requires_confirmation"
+      }
+    },
+    {
+      "id": "url-scheme-removal-is-not-first-allowlist",
+      "texts": [
+        {
+          "node": "10:15",
+          "role": "caption",
+          "text": "Условия: https://example.com/legal"
+        }
+      ],
+      "expectedFixed": {
+        "10:15": "Условия: example.com/legal"
+      },
+      "expectedProbeOperations": {
+        "10:15": [
+          "other-autofix"
+        ]
+      },
+      "expectedFinal": {
+        "10:15": "Условия: example.com/legal"
+      },
+      "expectedContract": {
+        "bulkApplicable": false,
+        "reason": "url_operation_not_allowlisted"
+      }
+    },
+    {
+      "id": "whole-url-removal-by-model",
+      "texts": [
+        {
+          "node": "10:16",
+          "role": "caption",
+          "text": "Условия: https://example.com/legal"
+        }
+      ],
+      "modelFindings": [
+        {
+          "nodeId": "10:16",
+          "priority": "warning",
+          "category": "Редполитика",
+          "message": "Удаление ссылки меняет доступность условий; вариант требует отдельной проверки.",
+          "replacement": "Условия",
+          "sources": [
+            {
+              "path": "references/rules.md",
+              "ruleId": "3. Стиль"
+            }
+          ]
+        }
+      ],
+      "expectedFixed": {
+        "10:16": "Условия: example.com/legal"
+      },
+      "expectedProbeOperations": {
+        "10:16": [
+          "other-autofix"
+        ]
+      },
+      "expectedFinal": {
+        "10:16": null
+      },
+      "expectedCoverageGaps": 1,
+      "expectedContract": {
+        "bulkApplicable": false,
+        "reason": "url_removed_and_context_conflicts_with_formal_after"
+      }
+    },
+    {
+      "id": "regex-match-without-effective-glue",
+      "texts": [
+        {
+          "node": "10:18",
+          "role": "caption",
+          "text": "Тест готов"
+        }
+      ],
+      "expectedFixed": {
+        "10:18": null
+      },
+      "expectedProbeOperations": {
+        "10:18": []
+      },
+      "expectedFinal": {},
+      "expectedContract": {
+        "bulkApplicable": false,
+        "reason": "regex_match_did_not_change_text"
+      }
+    },
+    {
+      "id": "allowed-nbsp-plus-unlisted-capitalization",
+      "texts": [
+        {
+          "node": "10:17",
+          "role": "button",
+          "text": "оплатить в банке"
+        }
+      ],
+      "expectedFixed": {
+        "10:17": "Оплатить в банке"
+      },
+      "expectedProbeOperations": {
+        "10:17": [
+          "nbsp-after-short-word",
+          "other-autofix"
+        ]
+      },
+      "expectedFinal": {
+        "10:17": "Оплатить в банке"
+      },
+      "expectedContract": {
+        "bulkApplicable": false,
+        "reason": "all_changed_operations_must_be_allowlisted"
+      }
+    }
+  ],
+  "baseline": {
+    "nbsp-short-word": {
+      "checker": {
+        "findings": [
+          {
+            "screen": "Синтетический экран",
+            "node": "10:1",
+            "layer": "Label",
+            "role": "caption",
+            "text": "Документы в архиве",
+            "type": "Типографика",
+            "rule": "гайд/автоисправления",
+            "severity": "🟡",
+            "found": "неразрывный пробел после «в»",
+            "write": "Неразрывный пробел после «в»",
+            "fixed_text": "Документы в архиве",
+            "context": ""
+          }
+        ],
+        "model_candidates": [],
+        "hygiene": [],
+        "stats": {
+          "texts": 1,
+          "checked": 1,
+          "glossary_pairs": 145,
+          "findings": 1,
+          "model_candidates": 0,
+          "hygiene": 0
+        }
+      },
+      "normalized": {
+        "skillId": "ux-writer-v2",
+        "skillVersion": "2.0.8",
+        "releaseId": "synthetic-acceptance",
+        "unverifiedTexts": [],
+        "coverageGaps": [],
+        "findings": [
+          {
+            "nodeId": "10:1",
+            "priority": "warning",
+            "category": "Типографика",
+            "message": "Неразрывный пробел после «в»",
+            "replacement": "Документы в архиве",
+            "sources": [
+              {
+                "path": "references/checker-rules.json",
+                "ruleId": "гайд/автоисправления"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "nbsp-without-gluing-words": {
+      "checker": {
+        "findings": [
+          {
+            "screen": "Синтетический экран",
+            "node": "10:2",
+            "layer": "Label",
+            "role": "caption",
+            "text": "Для кого",
+            "type": "Типографика",
+            "rule": "гайд/автоисправления",
+            "severity": "🟡",
+            "found": "неразрывный пробел после «Для»",
+            "write": "Неразрывный пробел после «для»",
+            "fixed_text": "Для кого",
+            "context": ""
+          }
+        ],
+        "model_candidates": [],
+        "hygiene": [],
+        "stats": {
+          "texts": 1,
+          "checked": 1,
+          "glossary_pairs": 145,
+          "findings": 1,
+          "model_candidates": 0,
+          "hygiene": 0
+        }
+      },
+      "normalized": {
+        "skillId": "ux-writer-v2",
+        "skillVersion": "2.0.8",
+        "releaseId": "synthetic-acceptance",
+        "unverifiedTexts": [],
+        "coverageGaps": [],
+        "findings": [
+          {
+            "nodeId": "10:2",
+            "priority": "warning",
+            "category": "Типографика",
+            "message": "Неразрывный пробел после «для»",
+            "replacement": "Для кого",
+            "sources": [
+              {
+                "path": "references/checker-rules.json",
+                "ruleId": "гайд/автоисправления"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "collapse-interior-spaces": {
+      "checker": {
+        "findings": [
+          {
+            "screen": "Синтетический экран",
+            "node": "10:3",
+            "layer": "Label",
+            "role": "caption",
+            "text": "Документы   готовы",
+            "type": "Типографика",
+            "rule": "гайд/автоисправления",
+            "severity": "🟡",
+            "found": "двойной пробел",
+            "write": "Двойной пробел",
+            "fixed_text": "Документы готовы",
+            "context": ""
+          }
+        ],
+        "model_candidates": [],
+        "hygiene": [],
+        "stats": {
+          "texts": 1,
+          "checked": 1,
+          "glossary_pairs": 145,
+          "findings": 1,
+          "model_candidates": 0,
+          "hygiene": 0
+        }
+      },
+      "normalized": {
+        "skillId": "ux-writer-v2",
+        "skillVersion": "2.0.8",
+        "releaseId": "synthetic-acceptance",
+        "unverifiedTexts": [],
+        "coverageGaps": [],
+        "findings": [
+          {
+            "nodeId": "10:3",
+            "priority": "warning",
+            "category": "Типографика",
+            "message": "Двойной пробел",
+            "replacement": "Документы готовы",
+            "sources": [
+              {
+                "path": "references/checker-rules.json",
+                "ruleId": "гайд/автоисправления"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "two-allowed-operations": {
+      "checker": {
+        "findings": [
+          {
+            "screen": "Синтетический экран",
+            "node": "10:4",
+            "layer": "Label",
+            "role": "caption",
+            "text": "Документы   в   архиве",
+            "type": "Типографика",
+            "rule": "гайд/автоисправления",
+            "severity": "🟡",
+            "found": "двойной пробел; неразрывный пробел после «в»",
+            "write": "Двойной пробел; неразрывный пробел после «в»",
+            "fixed_text": "Документы в архиве",
+            "context": ""
+          }
+        ],
+        "model_candidates": [],
+        "hygiene": [],
+        "stats": {
+          "texts": 1,
+          "checked": 1,
+          "glossary_pairs": 145,
+          "findings": 1,
+          "model_candidates": 0,
+          "hygiene": 0
+        }
+      },
+      "normalized": {
+        "skillId": "ux-writer-v2",
+        "skillVersion": "2.0.8",
+        "releaseId": "synthetic-acceptance",
+        "unverifiedTexts": [],
+        "coverageGaps": [],
+        "findings": [
+          {
+            "nodeId": "10:4",
+            "priority": "warning",
+            "category": "Типографика",
+            "message": "Двойной пробел; неразрывный пробел после «в»",
+            "replacement": "Документы в архиве",
+            "sources": [
+              {
+                "path": "references/checker-rules.json",
+                "ruleId": "гайд/автоисправления"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "already-nbsp-no-operation": {
+      "checker": {
+        "findings": [],
+        "model_candidates": [],
+        "hygiene": [],
+        "stats": {
+          "texts": 1,
+          "checked": 1,
+          "glossary_pairs": 145,
+          "findings": 0,
+          "model_candidates": 0,
+          "hygiene": 0
+        }
+      },
+      "normalized": {
+        "skillId": "ux-writer-v2",
+        "skillVersion": "2.0.8",
+        "releaseId": "synthetic-acceptance",
+        "unverifiedTexts": [],
+        "coverageGaps": [],
+        "findings": []
+      }
+    },
+    "leading-spaces-preserved": {
+      "checker": {
+        "findings": [],
+        "model_candidates": [],
+        "hygiene": [],
+        "stats": {
+          "texts": 1,
+          "checked": 1,
+          "glossary_pairs": 145,
+          "findings": 0,
+          "model_candidates": 0,
+          "hygiene": 0
+        }
+      },
+      "normalized": {
+        "skillId": "ux-writer-v2",
+        "skillVersion": "2.0.8",
+        "releaseId": "synthetic-acceptance",
+        "unverifiedTexts": [],
+        "coverageGaps": [],
+        "findings": []
+      }
+    },
+    "mixed-context-conflicting-replacement": {
+      "checker": {
+        "findings": [
+          {
+            "screen": "Синтетический экран",
+            "node": "10:7",
+            "layer": "Label",
+            "role": "caption",
+            "text": "Оплатить в банке",
+            "type": "Типографика",
+            "rule": "гайд/автоисправления",
+            "severity": "🟡",
+            "found": "неразрывный пробел после «в»",
+            "write": "Неразрывный пробел после «в»",
+            "fixed_text": "Оплатить в банке",
+            "context": ""
+          }
+        ],
+        "model_candidates": [],
+        "hygiene": [],
+        "stats": {
+          "texts": 1,
+          "checked": 1,
+          "glossary_pairs": 145,
+          "findings": 1,
+          "model_candidates": 0,
+          "hygiene": 0
+        }
+      },
+      "normalized": {
+        "skillId": "ux-writer-v2",
+        "skillVersion": "2.0.8",
+        "releaseId": "synthetic-acceptance",
+        "unverifiedTexts": [],
+        "coverageGaps": [
+          "Не подготовлена общая замена для замечаний к одному слою: 1."
+        ],
+        "findings": [
+          {
+            "nodeId": "10:7",
+            "priority": "warning",
+            "category": "Редполитика · Типографика",
+            "message": "Контекстная смена действия требует отдельного решения.\nНеразрывный пробел после «в»",
+            "replacement": null,
+            "sources": [
+              {
+                "path": "references/rules.md",
+                "ruleId": "3. Стиль"
+              },
+              {
+                "path": "references/checker-rules.json",
+                "ruleId": "гайд/автоисправления"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "mixed-context-same-formal-after": {
+      "checker": {
+        "findings": [
+          {
+            "screen": "Синтетический экран",
+            "node": "10:8",
+            "layer": "Label",
+            "role": "caption",
+            "text": "Оплатить в банке",
+            "type": "Типографика",
+            "rule": "гайд/автоисправления",
+            "severity": "🟡",
+            "found": "неразрывный пробел после «в»",
+            "write": "Неразрывный пробел после «в»",
+            "fixed_text": "Оплатить в банке",
+            "context": ""
+          }
+        ],
+        "model_candidates": [],
+        "hygiene": [],
+        "stats": {
+          "texts": 1,
+          "checked": 1,
+          "glossary_pairs": 145,
+          "findings": 1,
+          "model_candidates": 0,
+          "hygiene": 0
+        }
+      },
+      "normalized": {
+        "skillId": "ux-writer-v2",
+        "skillVersion": "2.0.8",
+        "releaseId": "synthetic-acceptance",
+        "unverifiedTexts": [],
+        "coverageGaps": [],
+        "findings": [
+          {
+            "nodeId": "10:8",
+            "priority": "warning",
+            "category": "Редполитика · Типографика",
+            "message": "Нужно подтвердить контекст действия; одинаковый вариант не закрывает вопрос.\nНеразрывный пробел после «в»",
+            "replacement": "Оплатить в банке",
+            "sources": [
+              {
+                "path": "references/rules.md",
+                "ruleId": "3. Стиль"
+              },
+              {
+                "path": "references/checker-rules.json",
+                "ruleId": "гайд/автоисправления"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "source-extra-ordinary-space": {
+      "checker": {
+        "findings": [
+          {
+            "screen": "Синтетический экран",
+            "node": "10:9",
+            "layer": "Label",
+            "role": "caption",
+            "text": "Для кого",
+            "type": "Типографика",
+            "rule": "гайд/автоисправления",
+            "severity": "🟡",
+            "found": "неразрывный пробел после «Для»",
+            "write": "Неразрывный пробел после «для»",
+            "fixed_text": "Для кого",
+            "context": ""
+          }
+        ],
+        "model_candidates": [],
+        "hygiene": [],
+        "stats": {
+          "texts": 1,
+          "checked": 1,
+          "glossary_pairs": 145,
+          "findings": 1,
+          "model_candidates": 0,
+          "hygiene": 0
+        }
+      },
+      "normalized": {
+        "skillId": "ux-writer-v2",
+        "skillVersion": "2.0.8",
+        "releaseId": "synthetic-acceptance",
+        "unverifiedTexts": [],
+        "coverageGaps": [],
+        "findings": [
+          {
+            "nodeId": "10:9",
+            "priority": "warning",
+            "category": "Типографика",
+            "message": "Неразрывный пробел после «для»",
+            "replacement": "Для кого",
+            "sources": [
+              {
+                "path": "references/checker-rules.json",
+                "ruleId": "гайд/автоисправления"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "source-space-becomes-nbsp": {
+      "checker": {
+        "findings": [
+          {
+            "screen": "Синтетический экран",
+            "node": "10:10",
+            "layer": "Label",
+            "role": "caption",
+            "text": "Для кого",
+            "type": "Типографика",
+            "rule": "гайд/автоисправления",
+            "severity": "🟡",
+            "found": "неразрывный пробел после «Для»",
+            "write": "Неразрывный пробел после «для»",
+            "fixed_text": "Для кого",
+            "context": ""
+          }
+        ],
+        "model_candidates": [],
+        "hygiene": [],
+        "stats": {
+          "texts": 1,
+          "checked": 1,
+          "glossary_pairs": 145,
+          "findings": 1,
+          "model_candidates": 0,
+          "hygiene": 0
+        }
+      },
+      "normalized": {
+        "skillId": "ux-writer-v2",
+        "skillVersion": "2.0.8",
+        "releaseId": "synthetic-acceptance",
+        "unverifiedTexts": [],
+        "coverageGaps": [],
+        "findings": [
+          {
+            "nodeId": "10:10",
+            "priority": "warning",
+            "category": "Типографика",
+            "message": "Неразрывный пробел после «для»",
+            "replacement": "Для кого",
+            "sources": [
+              {
+                "path": "references/checker-rules.json",
+                "ruleId": "гайд/автоисправления"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "empty-model-keeps-formal": {
+      "checker": {
+        "findings": [
+          {
+            "screen": "Синтетический экран",
+            "node": "10:11",
+            "layer": "Label",
+            "role": "caption",
+            "text": "Для кого",
+            "type": "Типографика",
+            "rule": "гайд/автоисправления",
+            "severity": "🟡",
+            "found": "неразрывный пробел после «Для»",
+            "write": "Неразрывный пробел после «для»",
+            "fixed_text": "Для кого",
+            "context": ""
+          }
+        ],
+        "model_candidates": [],
+        "hygiene": [],
+        "stats": {
+          "texts": 1,
+          "checked": 1,
+          "glossary_pairs": 145,
+          "findings": 1,
+          "model_candidates": 0,
+          "hygiene": 0
+        }
+      },
+      "normalized": {
+        "skillId": "ux-writer-v2",
+        "skillVersion": "2.0.8",
+        "releaseId": "synthetic-acceptance",
+        "unverifiedTexts": [],
+        "coverageGaps": [],
+        "findings": [
+          {
+            "nodeId": "10:11",
+            "priority": "warning",
+            "category": "Типографика",
+            "message": "Неразрывный пробел после «для»",
+            "replacement": "Для кого",
+            "sources": [
+              {
+                "path": "references/checker-rules.json",
+                "ruleId": "гайд/автоисправления"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "mechanical-model-echo-is-code-owned": {
+      "checker": {
+        "findings": [
+          {
+            "screen": "Синтетический экран",
+            "node": "10:19",
+            "layer": "Label",
+            "role": "caption",
+            "text": "Для кого",
+            "type": "Типографика",
+            "rule": "гайд/автоисправления",
+            "severity": "🟡",
+            "found": "неразрывный пробел после «Для»",
+            "write": "Неразрывный пробел после «для»",
+            "fixed_text": "Для кого",
+            "context": ""
+          }
+        ],
+        "model_candidates": [],
+        "hygiene": [],
+        "stats": {
+          "texts": 1,
+          "checked": 1,
+          "glossary_pairs": 145,
+          "findings": 1,
+          "model_candidates": 0,
+          "hygiene": 0
+        }
+      },
+      "normalized": {
+        "skillId": "ux-writer-v2",
+        "skillVersion": "2.0.8",
+        "releaseId": "synthetic-acceptance",
+        "unverifiedTexts": [],
+        "coverageGaps": [],
+        "findings": [
+          {
+            "nodeId": "10:19",
+            "priority": "warning",
+            "category": "Типографика",
+            "message": "Неразрывный пробел после «для»",
+            "replacement": "Для кого",
+            "sources": [
+              {
+                "path": "references/checker-rules.json",
+                "ruleId": "гайд/автоисправления"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "zero-findings-overlay-partial": {
+      "checker": {
+        "findings": [],
+        "model_candidates": [],
+        "hygiene": [],
+        "stats": {
+          "texts": 0,
+          "checked": 0,
+          "glossary_pairs": 145,
+          "findings": 0,
+          "model_candidates": 0,
+          "hygiene": 0
+        }
+      },
+      "normalized": {
+        "skillId": "ux-writer-v2",
+        "skillVersion": "2.0.8",
+        "releaseId": "synthetic-acceptance",
+        "unverifiedTexts": [
+          {
+            "nodeId": "10:12",
+            "reason": "Текст не проверен из-за overlay."
+          }
+        ],
+        "coverageGaps": [
+          "Область содержит перекрытие."
+        ],
+        "findings": []
+      }
+    },
+    "zero-findings-missing-source": {
+      "checker": {
+        "findings": [],
+        "model_candidates": [],
+        "hygiene": [],
+        "stats": {
+          "texts": 1,
+          "checked": 1,
+          "glossary_pairs": 145,
+          "findings": 0,
+          "model_candidates": 0,
+          "hygiene": 0
+        }
+      },
+      "normalized": {
+        "skillId": "ux-writer-v2",
+        "skillVersion": "2.0.8",
+        "releaseId": "synthetic-acceptance",
+        "unverifiedTexts": [],
+        "coverageGaps": [
+          "Не найдено применимое правило паттерна."
+        ],
+        "findings": []
+      }
+    },
+    "contextual-glossary-replacement": {
+      "checker": {
+        "findings": [],
+        "model_candidates": [
+          {
+            "screen": "Синтетический экран",
+            "node": "10:14",
+            "layer": "Label",
+            "role": "button",
+            "text": "Далее",
+            "type": "Глоссарий",
+            "rule": "глоссарий/кнопки",
+            "severity": "🟡",
+            "found": "Далее",
+            "write": "Дальше",
+            "context": "Онбординги. В заявках пара — Продолжить/Назад"
+          }
+        ],
+        "hygiene": [],
+        "stats": {
+          "texts": 1,
+          "checked": 1,
+          "glossary_pairs": 145,
+          "findings": 0,
+          "model_candidates": 1,
+          "hygiene": 0
+        }
+      },
+      "normalized": {
+        "skillId": "ux-writer-v2",
+        "skillVersion": "2.0.8",
+        "releaseId": "synthetic-acceptance",
+        "unverifiedTexts": [],
+        "coverageGaps": [],
+        "findings": [
+          {
+            "nodeId": "10:14",
+            "priority": "warning",
+            "category": "Глоссарий",
+            "message": "Вариант зависит от подтверждения контекста онбординга.",
+            "replacement": "Дальше",
+            "sources": [
+              {
+                "path": "references/glossary.json",
+                "ruleId": "глоссарий/кнопки"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "url-scheme-removal-is-not-first-allowlist": {
+      "checker": {
+        "findings": [
+          {
+            "screen": "Синтетический экран",
+            "node": "10:15",
+            "layer": "Label",
+            "role": "caption",
+            "text": "Условия: https://example.com/legal",
+            "type": "Типографика",
+            "rule": "гайд/автоисправления",
+            "severity": "🟡",
+            "found": "адрес сайта без https:// и www",
+            "write": "Адрес сайта без https:// и www",
+            "fixed_text": "Условия: example.com/legal",
+            "context": ""
+          }
+        ],
+        "model_candidates": [],
+        "hygiene": [],
+        "stats": {
+          "texts": 1,
+          "checked": 1,
+          "glossary_pairs": 145,
+          "findings": 1,
+          "model_candidates": 0,
+          "hygiene": 0
+        }
+      },
+      "normalized": {
+        "skillId": "ux-writer-v2",
+        "skillVersion": "2.0.8",
+        "releaseId": "synthetic-acceptance",
+        "unverifiedTexts": [],
+        "coverageGaps": [],
+        "findings": [
+          {
+            "nodeId": "10:15",
+            "priority": "warning",
+            "category": "Типографика",
+            "message": "Адрес сайта без https:// и www",
+            "replacement": "Условия: example.com/legal",
+            "sources": [
+              {
+                "path": "references/checker-rules.json",
+                "ruleId": "гайд/автоисправления"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "whole-url-removal-by-model": {
+      "checker": {
+        "findings": [
+          {
+            "screen": "Синтетический экран",
+            "node": "10:16",
+            "layer": "Label",
+            "role": "caption",
+            "text": "Условия: https://example.com/legal",
+            "type": "Типографика",
+            "rule": "гайд/автоисправления",
+            "severity": "🟡",
+            "found": "адрес сайта без https:// и www",
+            "write": "Адрес сайта без https:// и www",
+            "fixed_text": "Условия: example.com/legal",
+            "context": ""
+          }
+        ],
+        "model_candidates": [],
+        "hygiene": [],
+        "stats": {
+          "texts": 1,
+          "checked": 1,
+          "glossary_pairs": 145,
+          "findings": 1,
+          "model_candidates": 0,
+          "hygiene": 0
+        }
+      },
+      "normalized": {
+        "skillId": "ux-writer-v2",
+        "skillVersion": "2.0.8",
+        "releaseId": "synthetic-acceptance",
+        "unverifiedTexts": [],
+        "coverageGaps": [
+          "Не подготовлена общая замена для замечаний к одному слою: 1."
+        ],
+        "findings": [
+          {
+            "nodeId": "10:16",
+            "priority": "warning",
+            "category": "Редполитика · Типографика",
+            "message": "Удаление ссылки меняет доступность условий; вариант требует отдельной проверки.\nАдрес сайта без https:// и www",
+            "replacement": null,
+            "sources": [
+              {
+                "path": "references/rules.md",
+                "ruleId": "3. Стиль"
+              },
+              {
+                "path": "references/checker-rules.json",
+                "ruleId": "гайд/автоисправления"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "regex-match-without-effective-glue": {
+      "checker": {
+        "findings": [],
+        "model_candidates": [],
+        "hygiene": [],
+        "stats": {
+          "texts": 1,
+          "checked": 1,
+          "glossary_pairs": 145,
+          "findings": 0,
+          "model_candidates": 0,
+          "hygiene": 0
+        }
+      },
+      "normalized": {
+        "skillId": "ux-writer-v2",
+        "skillVersion": "2.0.8",
+        "releaseId": "synthetic-acceptance",
+        "unverifiedTexts": [],
+        "coverageGaps": [],
+        "findings": []
+      }
+    },
+    "allowed-nbsp-plus-unlisted-capitalization": {
+      "checker": {
+        "findings": [
+          {
+            "screen": "Синтетический экран",
+            "node": "10:17",
+            "layer": "Label",
+            "role": "button",
+            "text": "оплатить в банке",
+            "type": "Типографика",
+            "rule": "гайд/автоисправления",
+            "severity": "🟡",
+            "found": "неразрывный пробел после «в»; строка — с большой буквы",
+            "write": "Неразрывный пробел после «в»; строка — с большой буквы",
+            "fixed_text": "Оплатить в банке",
+            "context": ""
+          }
+        ],
+        "model_candidates": [],
+        "hygiene": [],
+        "stats": {
+          "texts": 1,
+          "checked": 1,
+          "glossary_pairs": 145,
+          "findings": 1,
+          "model_candidates": 0,
+          "hygiene": 0
+        }
+      },
+      "normalized": {
+        "skillId": "ux-writer-v2",
+        "skillVersion": "2.0.8",
+        "releaseId": "synthetic-acceptance",
+        "unverifiedTexts": [],
+        "coverageGaps": [],
+        "findings": [
+          {
+            "nodeId": "10:17",
+            "priority": "warning",
+            "category": "Типографика",
+            "message": "Неразрывный пробел после «в»; строка — с большой буквы",
+            "replacement": "Оплатить в банке",
+            "sources": [
+              {
+                "path": "references/checker-rules.json",
+                "ruleId": "гайд/автоисправления"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  }
+}
