@@ -57,7 +57,7 @@ function evidenceValid(e) {
       !enumOf(e.outcome,['passed','corrections_required','unknown']) || !(e.unresolvedRequiredCount === null || count(e.unresolvedRequiredCount))) return false;
   const pin = e.pin;
   if (pin !== null && (!exact(pin,['fileKey','pageId','screenIds','scopeRevision','releaseId','skillVersion']) ||
-      !id(pin.fileKey) || !id(pin.pageId) || !list(pin.screenIds,12,id) || !pin.screenIds.length ||
+      !id(pin.fileKey) || !id(pin.pageId) || !Array.isArray(pin.screenIds) || !pin.screenIds.length || !pin.screenIds.every(id) ||
       !same(pin.screenIds,[...new Set(pin.screenIds)].sort()) || !sha(pin.scopeRevision) || !sha(pin.releaseId) || !text(pin.skillVersion,35))) return false;
   if (e.runState !== 'completed' && (pin !== null || e.coverage !== 'unknown' || e.freshness !== 'unknown' || e.outcome !== 'unknown' || e.unresolvedRequiredCount !== null)) return false;
   return !(e.freshness === 'current' && !pin) && !(e.outcome === 'passed' && e.unresolvedRequiredCount !== 0) &&
@@ -161,16 +161,18 @@ function modelInput(input,previous) {
 }
 
 async function review(raw,input,profile,options) {
-  if (!exact(raw,['screens','coverage','findings','previous','criticalCopy']) || !list(raw.criticalCopy,12,row =>
+  if (!exact(raw,['screens','coverage','findings','previous','criticalCopy']) || !Array.isArray(raw.criticalCopy) || !raw.criticalCopy.every(row =>
     exact(row,['screenId','status','nodeIds','evidence']) && id(row.screenId) && enumOf(row.status,['complete','partial','visual_only','unknown']) &&
     list(row.nodeIds,140,id) && text(row.evidence))) throw p.error('TEXT_REVIEWER_RESPONSE_INVALID');
   const {criticalCopy,...analysis} = raw;
   const {verdict,history,hub,...result} = await legacy.review(analysis,{...input,history:legacyHistory(input.history)},profile,options);
   const gates = initialGates(input,profile);
-  const criticalComplete = criticalCopy.length === input.screens.length && input.screens.every(s => {
-    const rows = criticalCopy.filter(c => c.screenId === s.id), c = rows[0];
-    return rows.length === 1 && c.status === 'complete' && s.texts.length > 0 && same(c.nodeIds.slice().sort(),s.texts.map(t => t.id).sort()) &&
-      raw.screens.some(row => row.screenId === s.id && row.status === 'readable');
+  const criticalByScreen = new Map(criticalCopy.map(row => [row.screenId,row]));
+  const readable = new Set(raw.screens.filter(row => row?.status === 'readable').map(row => row.screenId));
+  const criticalComplete = criticalCopy.length === input.screens.length && criticalByScreen.size === input.screens.length && input.screens.every(s => {
+    const c = criticalByScreen.get(s.id);
+    return c?.status === 'complete' && s.texts.length > 0 && same(c.nodeIds.slice().sort(),s.texts.map(t => t.id).sort()) &&
+      readable.has(s.id);
   });
   gates.criticalTexts = gate(criticalComplete ? [] : [reason('critical_texts_unverified','Часть критичных текстов не подтверждена читаемыми слоями текущего снимка.')]);
   const significant = result.findings.filter(f => ['red','yellow'].includes(f.signal));

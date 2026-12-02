@@ -2,7 +2,7 @@
 
 const { createHash } = require('node:crypto');
 const p = require('./profile');
-const MAX_SCREENS = 12, MAX_FINDINGS = 60, MAX_IMAGE_BYTES = 8 * 1024 * 1024;
+const MAX_FINDINGS = 60, MAX_IMAGE_BYTES = 8 * 1024 * 1024;
 const required = ['task_type','origin','goal','action','required_copy'];
 const fields = [...required,'entry','scenario','job','sensitivity','states','mechanics','out_of_scope','substitutions'];
 const id = value => typeof value === 'string' && /^[A-Za-z0-9:;_-]{1,160}$/.test(value);
@@ -46,7 +46,7 @@ function validateInput(body) {
         exact(item,['id','field','text','hypothesis']) && id(item.id) && fields.includes(item.field) && string(item.text,1200) && typeof item.hypothesis === 'boolean' && !/^Нужно заполнить(\s|$)/iu.test(item.text)) ||
       new Set(body.passport.map(item => item.id)).size !== body.passport.length || !required.every(field => body.passport.some(item => item.field === field))) return false;
   let bytes = 0, chars = 0;
-  if (!list(body.screens,MAX_SCREENS,screen => {
+  if (!Array.isArray(body.screens) || !body.screens.length || !body.screens.every(screen => {
     if (!exact(screen,['id','name','texts','image']) || !id(screen.id) || !string(screen.name,240) ||
         !list(screen.texts,140,t => exact(t,['id','text','role']) && id(t.id) && string(t.text,1200) &&
           ['button','title','description','label','placeholder','error',''].includes(t.role))) return false;
@@ -54,8 +54,8 @@ function validateInput(body) {
     if (!size || new Set(screen.texts.map(t => t.id)).size !== screen.texts.length) return false;
     bytes += size;
     chars += screen.texts.reduce((sum,t) => sum + t.text.length,0);
-    return true;
-  }) || !body.screens.length || bytes > MAX_IMAGE_BYTES || chars > 36_000) return false;
+    return bytes <= MAX_IMAGE_BYTES && chars <= 36_000;
+  })) return false;
   const screens = new Set(body.screens.map(screen => screen.id));
   return screens.size === body.screens.length && validHistory(body.history,screens) && list(body.links,160,link =>
     exact(link,['from','to','signal']) && link.from !== link.to && ['prototype','connector'].includes(link.signal) &&
@@ -64,7 +64,7 @@ function validateInput(body) {
 }
 
 async function review(raw, input, skill, {model, date, cleanVariants}) {
-  if (!exact(raw,['screens','coverage','findings','previous']) || !list(raw.screens,MAX_SCREENS,()=>true) ||
+  if (!exact(raw,['screens','coverage','findings','previous']) || !Array.isArray(raw.screens) ||
       !list(raw.coverage,75,()=>true) || !list(raw.findings,MAX_FINDINGS,()=>true) || !list(raw.previous,MAX_FINDINGS,()=>true)) throw p.error('TEXT_REVIEWER_RESPONSE_INVALID');
   const screens = new Map(input.screens.map(s => [s.id,s]));
   const requirements = new Map(input.passport.filter(f => f.field === 'required_copy').map(f => [f.id,f]));
@@ -172,4 +172,4 @@ async function review(raw, input, skill, {model, date, cleanVariants}) {
     coverage, findings, toFastTrack, counts, comparison, history, gaps:Array.from(issues), hub};
 }
 
-module.exports = { MAX_SCREENS, MAX_FINDINGS, MAX_IMAGE_BYTES, validateInput, review };
+module.exports = { MAX_FINDINGS, MAX_IMAGE_BYTES, validateInput, review };

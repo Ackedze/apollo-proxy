@@ -9,6 +9,7 @@ const os = require('node:os');
 const path = require('node:path');
 const v2 = require('../src/skills/text-reviewer/v2');
 const p = require('../src/skills/text-reviewer/profile');
+const legacy = require('../src/skills/text-reviewer/result');
 const {mount,ROUTE,KEY} = require('../src/skills/text-reviewer');
 const {completeStructured,createApproval} = require('../src/skills/ux-writer/openrouter');
 const data = require('../src/data-release');
@@ -151,7 +152,7 @@ test('incomplete critical inventory and invalid observations never create a cand
   assert.ok(kinds(v2.initialGates(b,missing).uxWriter).includes('ux_writer_unknown'));
 });
 
-async function host(t,overrides={}) {
+async function host(t,overrides={},reviewInput=input()) {
   const app=express(),approval=createApproval('a'.repeat(64),4000),headers={'Content-Type':'application/json',[KEY]:'d'.repeat(64)};
   app.use(express.json());app.post('/approve',approval.respond);
   let calls=0,begin=0;
@@ -162,8 +163,8 @@ async function host(t,overrides={}) {
       const prompt=parts[0].text;
       assert.ok(!/uxWriterEvidence|actorRef|editorDecision|synthetic-ux-run/.test(prompt));
       assert.equal(body.response_format.json_schema.name,'text_reviewer_v2');
-      assert.equal(parts.filter(p => p.type==='image_url').length,2);
-      return Response.json({choices:[{finish_reason:'stop',message:{content:JSON.stringify(raw())}}]});
+      assert.equal(parts.filter(p => p.type==='image_url').length,reviewInput.screens.length);
+      return Response.json({choices:[{finish_reason:'stop',message:{content:JSON.stringify(raw(reviewInput))}}]});
     }}),...overrides});
   const server=app.listen(0,'127.0.0.1');t.after(() => {server.closeAllConnections();return new Promise(r => server.close(r));});
   await once(server,'listening');const base='http://127.0.0.1:'+server.address().port;
@@ -270,6 +271,38 @@ test('HTTP fake OpenRouter after correlated approval, privacy and cancellation',
   }
   assert.equal(result.status,'completed',JSON.stringify(result));
   assert.equal(result.result.recommendation.status,'fast_track_candidate');assert.equal(h.calls(),1);
+});
+
+test('25 screens reach OpenRouter approval, complete v2 evidence and remain valid in v1',async t => {
+  const b=input();
+  for (let i=3;i<=25;i++) {
+    const from=b.screens.at(-1).id, to='12:'+i;
+    b.screens.push({id:to,name:'Экран '+i,image:png,texts:[{id:'32:'+i,text:'Текст '+i,role:'title'}]});
+    b.links.push({from,to,signal:'prototype'});
+    b.passportEvidence.links.push({from,to,signal:'prototype',confidence:'high',confirmation:'observed'});
+  }
+  b.scope.screenIds=b.screens.map(s=>s.id).sort();
+  b.scope.scopeRevision=v2.scopeRevision(b);
+  Object.assign(b.uxWriterEvidence.pin,b.scope);
+  assert.equal(v2.validateInput(b),true);
+  const {scope,passportEvidence,uxWriterEvidence,...classicInput}=b;
+  classicInput.schemaVersion=p.WIRE;
+  assert.equal(legacy.validateInput(classicInput),true);
+  const {criticalCopy,...classicOutput}=raw(b);
+  assert.equal((await legacy.review(classicOutput,classicInput,profile,options)).screens.length,25);
+
+  const h=await host(t,{},b);
+  const started=await (await h.post(ROUTE+'/runs',b)).json();
+  assert.equal(started.status,'awaiting_approval');
+  assert.equal(h.calls(),0);
+  assert.deepEqual(h.approval.current,{runId:started.id,kind:'text-reviewer',reviewScreens:25,previous:0});
+  await h.post('/approve',{runId:started.id,key:'synthetic-key'},{'Content-Type':'application/json','X-Apollo-Code-Key':'a'.repeat(64)});
+  const done=await terminal(h,started);
+  assert.equal(done.status,'completed',JSON.stringify(done));
+  assert.equal(done.result.screens.length,25);
+  assert.equal(done.result.gates.criticalTexts.status,'passed');
+  assert.equal(done.result.gates.uxWriter.status,'passed');
+  assert.equal(done.result.recommendation.status,'fast_track_candidate');
 });
 
 test('HTTP usable legacy evidence runs classic without leaking host gates into model',async t => {

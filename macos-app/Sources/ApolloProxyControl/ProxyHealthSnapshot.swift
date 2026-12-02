@@ -46,7 +46,7 @@ struct ProxyHealthSnapshot: Sendable {
                 return OpenRouterApproval(runId: runId, contents: .taskPassport(screens: screens))
             }
             if approval["kind"] as? String == "text-reviewer",
-               let screens = approval["reviewScreens"] as? Int, (1...12).contains(screens),
+               let screens = approval["reviewScreens"] as? Int, screens > 0,
                let previous = approval["previous"] as? Int, (0...60).contains(previous) {
                 return OpenRouterApproval(runId: runId, contents: .editorialReview(screens: screens, previous: previous))
             }

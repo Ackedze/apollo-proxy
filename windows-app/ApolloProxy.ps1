@@ -271,7 +271,7 @@ try {
                         $approvedKey = $null
                         if ($script:vault.openrouter) {
                             $text = $null
-                            if ($value.approval.kind -eq 'text-reviewer' -and $value.approval.reviewScreens -ge 1 -and $value.approval.reviewScreens -le 12 -and $value.approval.previous -ge 0 -and $value.approval.previous -le 60) {
+                            if ($value.approval.kind -eq 'text-reviewer' -and $value.approval.reviewScreens -ge 1 -and $value.approval.previous -ge 0 -and $value.approval.previous -le 60) {
                                 $history = if ($value.approval.previous -gt 0) { ' и открытые замечания прошлого ревью (' + $value.approval.previous + ')' } else { '' }
                                 $text = 'Отправить скриншоты и видимые тексты экранов (' + $value.approval.reviewScreens + '), связи флоу, поля паспорта задачи, редакционные правила' + $history + ' в OpenRouter? Это расходует баланс вашего ключа.'
                             } elseif ($value.approval.kind -eq 'task-passport' -and $value.approval.screens) {

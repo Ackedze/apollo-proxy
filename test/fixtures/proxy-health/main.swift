@@ -35,4 +35,8 @@ guard case .taskPassport(screens: 2)? = ProxyHealthSnapshot.decode(data(approval
 }
 approval["openRouterApproval"] = ["runId": runId, "kind": "task-passport", "screens": 25, "texts": 7]
 precondition(ProxyHealthSnapshot.decode(data(approval), statusCode: 200)?.openRouterApproval == nil)
+approval["openRouterApproval"] = ["runId": runId, "kind": "text-reviewer", "reviewScreens": 25, "previous": 0]
+guard case .editorialReview(screens: 25, previous: 0)? = ProxyHealthSnapshot.decode(data(approval), statusCode: 200)?.openRouterApproval?.contents else {
+    fatalError("Editorial review approval was lost for 25 screens")
+}
 print("Proxy health regression cases PASS")
