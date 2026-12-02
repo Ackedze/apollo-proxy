@@ -50,6 +50,7 @@ function compileLegacyComponents(bytes,config){
  }
  const result={schemaVersion:'apollo.legacy-components.v1',status:'draft',platform:config.platform,
   sourceIndexDataId:index.dataId,families:Array.from(families.values()),
+  scope:JSON.parse(JSON.stringify(require('./liquid-glass-migration.json').catalog.scope)),
   coverage:{localVariantKeysAvailable:false,localVariantMatching:'requires-component-set-key',
    detachedMatching:false,structuralMatching:false,nameFallback:false}};
  result.registryId=p.sha(JSON.stringify(result));

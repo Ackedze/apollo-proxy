@@ -20,6 +20,7 @@ function fixture(){
 test('legacy preparation uses catalog variants and explicit local families without rewriting the audit index',()=>{
  const f=fixture(),before=f.bytes(),registry=compileLegacyComponents(before,f.config);
  assert.deepEqual(f.bytes(),before);
+ assert.deepEqual(registry.scope,require('../src/audit-data/policies/liquid-glass-migration.json').catalog.scope);
  assert.equal(registry.families[0].name,'Catalog name');
  assert.equal(registry.families[0].catalogStatus,'active');
  assert.deepEqual(registry.families[0].variantKeys,[variant]);

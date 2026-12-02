@@ -22,7 +22,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           repository: Ackedze/apollo
-          ref: a3c19aa11e36b9d43987e220800890664a5e29fd
+          ref: a633f2bd6a62c360dba8cd78bc3ee1f8114b26f4
           path: projects/Apollo
           persist-credentials: false
       - uses: actions/setup-node@v7
@@ -33,13 +33,20 @@ jobs:
             projects/Apollo/package-lock.json
             services/apollo-proxy/package-lock.json
       - name: Record exact tested pair
+        env:
+          EXPECTED_APOLLO_SHA: a633f2bd6a62c360dba8cd78bc3ee1f8114b26f4
+          EXPECTED_PROXY_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
-          git -C projects/Apollo rev-parse HEAD
-          git -C services/apollo-proxy rev-parse HEAD
+          apollo_sha=$(git -C projects/Apollo rev-parse HEAD)
+          proxy_sha=$(git -C services/apollo-proxy rev-parse HEAD)
+          echo "Apollo: $apollo_sha"
+          echo "Proxy: $proxy_sha"
+          test "$apollo_sha" = "$EXPECTED_APOLLO_SHA"
+          test "$proxy_sha" = "$EXPECTED_PROXY_SHA"
       - run: npm ci
         working-directory: projects/Apollo
       - run: npm ci
         working-directory: services/apollo-proxy
       - name: Run audit-data and native compatibility regressions
-        run: node --test test/audit-data.test.js test/audit-data-package.test.js test/audit-data-joint.test.js test/audit-data-compact-index.test.js test/audit-legacy-components.test.js
+        run: node --test test/audit-data.test.js test/audit-data-package.test.js test/audit-data-joint.test.js test/audit-data-compact-index.test.js test/audit-legacy-components.test.js test/liquid-glass-migration.test.js test/liquid-glass-migration-route.test.js
         working-directory: services/apollo-proxy
