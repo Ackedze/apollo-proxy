@@ -21,8 +21,8 @@ jobs:
       # Test the exact Apollo commit paired with this release.
       - uses: actions/checkout@v7
         with:
-          repository: gonuzov/apollo
-          ref: 0480ad93818702b8649cba51fa0c4ad053f21f6a
+          repository: Ackedze/apollo
+          ref: a633f2bd6a62c360dba8cd78bc3ee1f8114b26f4
           path: projects/Apollo
           persist-credentials: false
       - uses: actions/setup-node@v7
@@ -34,7 +34,7 @@ jobs:
             services/apollo-proxy/package-lock.json
       - name: Record exact tested pair
         env:
-          EXPECTED_APOLLO_SHA: 0480ad93818702b8649cba51fa0c4ad053f21f6a
+          EXPECTED_APOLLO_SHA: a633f2bd6a62c360dba8cd78bc3ee1f8114b26f4
           EXPECTED_PROXY_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
           apollo_sha=$(git -C projects/Apollo rev-parse HEAD)
