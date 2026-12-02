@@ -32,6 +32,10 @@ for custom in ["https://example.test/own.json", prefix+"apollo/proxy-releases/1.
 precondition(DataChannelMigration.replacement(configured:nil,bundled:bundled,previousRuntimeIDs:[]) == bundled)
 precondition(DataChannelMigration.replacement(configured:"",bundled:bundled,previousRuntimeIDs:[]) == bundled)
 let testChannel=prefix+"apollo/channels/editorial-test/data-packages/current.json"
+let release163=prefix+"apollo/proxy-releases/1.4.63/data-packages/current.json"
+let release164=prefix+"apollo/proxy-releases/1.4.64/data-packages/current.json"
+precondition(DataChannelMigration.replacement(configured:release163,bundled:release164,previousRuntimeIDs:[]) == release164)
+precondition(DataChannelMigration.replacement(configured:release164,bundled:release164,previousRuntimeIDs:[]) == nil)
 precondition(DataChannelMigration.replacement(configured:bundled,bundled:testChannel,previousRuntimeIDs:[]) == testChannel)
 precondition(DataChannelMigration.replacement(configured:testChannel,bundled:bundled,previousRuntimeIDs:[]) == bundled)
 precondition(DataChannelMigration.replacement(configured:testChannel,bundled:testChannel,previousRuntimeIDs:[]) == nil)
