@@ -1731,10 +1731,11 @@ These review files are candidates for a managed release, not activated data.
 проверкой ответа модели или ручной приёмкой миграций в Figma.
 
 
-## Тестовая миграция Liquid Glass
+## Миграция Liquid Glass
 
-Лаунчер `scripts/start-glassur-dev.cjs` включает на порту 3002 дополнение
-`src/audit-data/policies/liquid-glass-migration.json` через
+Proxy по умолчанию загружает встроенную карту замены
+`src/audit-data/policies/liquid-glass-migration.json`.
+Для тестового стенда путь можно переопределить через
 `APOLLO_LIQUID_GLASS_MIGRATION_FILE`. Маршрут `legacy-components` выдаёт в одном
 реестре `scope` и `migration.catalog`, привязанные к принятому compact-index
 и включённые в `registryId`. Имена, свойства вариантов и fileKey повторно
@@ -1742,7 +1743,6 @@ These review files are candidates for a managed release, not activated data.
 props/зависимости и настройки переноса. Смена ревизии, отсутствие цели и конфликт
 принадлежности варианта приводят к отказу, без локального fallback в Apollo.
 Стартовые UI-варианты Glassur и библиотечные defaults хранятся раздельно.
-Без настройки дополнения прежний ответ маршрута остаётся совместимым.
 Проверка: `node --test test/liquid-glass-migration.test.js test/audit-data-compact-index.test.js`.
 
 
