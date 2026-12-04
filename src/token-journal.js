@@ -2,6 +2,7 @@
 const fs = require('node:fs'), path = require('node:path'), crypto = require('node:crypto');
 const { AsyncLocalStorage } = require('node:async_hooks');
 const SCHEMA = 'apollo.token-operation.v1';
+const DIAGNOSTIC_CATEGORIES = new Set(['task_passport_agent_format_invalid', 'task_passport_proxy_result_invalid']);
 const count = n => Number.isSafeInteger(n) && n >= 0;
 const { createUsageTracker } = require('./generation-agent/usage');
 let configured = null;
@@ -54,6 +55,11 @@ function createTokenJournal(root, { readOperationContext = () => null, observe =
     entry.value.status = status; entry.value.durationMs = Math.max(0, now() - entry.start);
     active.delete(entry); update(entry); safe(() => observe('finish',entry.value,entry.telemetry));
   }
+  function markDiagnostic(entry, category) {
+    if (!entry || !DIAGNOSTIC_CATEGORIES.has(category)) return false;
+    entry.value.diagnosticCategory = category;
+    return write(entry) === true;
+  }
   function call({ provider, model, operation = 'Запрос к агенту', cumulativeUsage = false, resumeSessionId = null } = {}) {
     const parent = context.getStore(), entry = parent || begin(operation, { provider, model });
     const state = usageTracker.start({ cumulativeUsage: provider === 'codex' && cumulativeUsage, resumeSessionId });
@@ -84,6 +90,7 @@ function createTokenJournal(root, { readOperationContext = () => null, observe =
         const value = JSON.parse(fs.readFileSync(target, 'utf8'));
         if (value.schemaVersion !== SCHEMA || value.id + '.json' !== file || !Number.isFinite(Date.parse(value.startedAt))
           || typeof value.operation !== 'string' || value.operation.length > 120 || !['running', 'completed', 'failed', 'cancelled', 'interrupted'].includes(value.status)
+          || value.diagnosticCategory !== undefined && !DIAGNOSTIC_CATEGORIES.has(value.diagnosticCategory)
           || !count(value.inputTokens) || !count(value.outputTokens) || value.totalTokens !== null && !count(value.totalTokens)) throw Error('Invalid journal entry');
         records.push(value);
       } catch { errors.push(file); }
@@ -100,7 +107,7 @@ function createTokenJournal(root, { readOperationContext = () => null, observe =
   }
   recover();
   return {
-    root, begin, finish, call, read,
+    root, begin, finish, markDiagnostic, call, read,
     snapshotUsage() {
       const entry=context.getStore();if(!entry)return null;
       const value=entry.value;

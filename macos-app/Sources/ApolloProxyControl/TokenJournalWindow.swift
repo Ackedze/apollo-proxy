@@ -14,12 +14,21 @@ struct TokenJournalRecord: Decodable, Sendable {
     let inputTokens: Int64
     let outputTokens: Int64
     let totalTokens: Int64?
+    let diagnosticCategory: String?
 
     var knownTokens: Int64 { inputTokens.addingReportingOverflow(outputTokens).overflow ? 0 : inputTokens + outputTokens }
+    var diagnosticLabel: String? {
+        switch diagnosticCategory {
+        case "task_passport_agent_format_invalid": "Формат ответа агента не прошёл проверку"
+        case "task_passport_proxy_result_invalid": "Проверка результата в Proxy не пройдена"
+        default: nil
+        }
+    }
     var valid: Bool {
         schemaVersion == "apollo.token-operation.v1" && UUID(uuidString: id) != nil && !operation.isEmpty && operation.count <= 120
             && ["running", "completed", "failed", "cancelled", "interrupted"].contains(status)
             && (usageMode == nil || ["none", "separate"].contains(usageMode!))
+            && (diagnosticCategory == nil || diagnosticLabel != nil)
             && inputTokens >= 0 && outputTokens >= 0 && !inputTokens.addingReportingOverflow(outputTokens).overflow
             && (totalTokens == nil || totalTokens == knownTokens) && (durationMs == nil || durationMs! >= 0)
     }
@@ -100,7 +109,8 @@ final class TokenJournalWindowController: NSWindowController, NSTableViewDataSou
         let header = NSStackView(views: [total, NSView(), refreshButton])
         header.orientation = .horizontal; header.spacing = 16
         for (id, title, width) in [("operation", "Операция", 240.0), ("started", "Время запуска", 180.0),
-                                    ("duration", "Длительность", 115.0), ("tokens", "Потрачено токенов", 155.0)] {
+                                    ("duration", "Длительность", 115.0), ("tokens", "Потрачено токенов", 155.0),
+                                    ("diagnostic", "Диагностика", 270.0)] {
             let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier(id))
             column.title = title; column.width = width; column.minWidth = id == "operation" ? 190 : width - 20
             table.addTableColumn(column)
@@ -182,6 +192,7 @@ final class TokenJournalWindowController: NSWindowController, NSTableViewDataSou
         switch id {
         case "operation": text = record.status == "completed" ? record.operation : "\(status) · \(record.operation)"
         case "started": text = iso.date(from: record.startedAt).map { date.string(from: $0) } ?? record.startedAt
+        case "diagnostic": text = record.diagnosticLabel ?? "—"
         case "duration":
             let ms = record.durationMs ?? (record.status == "running" && record.timeSource != "plugin" ? iso.date(from: record.startedAt).map { Int64(max(0, Date().timeIntervalSince($0) * 1000)) } : nil)
             text = ms.map { $0 < 1000 ? "\($0) мс" : $0 < 60000 ? "\($0 / 1000) с" : "\($0 / 60000) мин \($0 / 1000 % 60) с" } ?? "—"

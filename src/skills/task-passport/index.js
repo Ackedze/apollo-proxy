@@ -8,6 +8,8 @@ const WIRE_V2 = p.WIRE_V2;
 const ROUTE = '/skills/task-passport/runs';
 const KEY = 'X-Apollo-Task-Passport-Key';
 const MAX_BYTES = 160 * 1024;
+const RESPONSE_INVALID = 'TASK_PASSPORT_RESPONSE_INVALID';
+const DIAGNOSTICS = Object.freeze({ agentFormat: 'task_passport_agent_format_invalid', proxyResult: 'task_passport_proxy_result_invalid' });
 const text = (value, max) => typeof value === 'string' && value.trim().length > 0 && value.length <= max && !value.includes('\0');
 const exact = (value, keys) => value && typeof value === 'object' && !Array.isArray(value) &&
   Object.keys(value).length === keys.length && keys.every(key => Object.hasOwn(value, key));
@@ -15,7 +17,7 @@ const array = (value, max, test) => Array.isArray(value) && value.length <= max 
 const keyValid = value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
 const clean = value => value.replace(/\s+/g, ' ').trim();
 const error = code => Object.assign(new Error(code), { code });
-const invalid = () => { throw error('TASK_PASSPORT_RESPONSE_INVALID'); };
+const invalid = () => { throw error(RESPONSE_INVALID); };
 const fieldIds = new Set(p.FIELDS.map(([id]) => id));
 
 function validateInput(body) {
@@ -169,16 +171,25 @@ function mount(app, { approval, invoke = openRouter.completeStructured, agent, j
         run.view.status = 'analyzing';
         // CLI execution records its own call in the current journal operation.
         const tracked = approval ? journal?.call({provider:'openrouter', model:openRouter.MODEL}) : null;
+        let raw;
         try {
-          const raw = await (approval ? invoke : agent.invoke)({
+          raw = await (approval ? invoke : agent.invoke)({
             key:apiKey, prompt:p.promptFor(input), cancellation:signal,
-            format:{name:v2 ? 'task_passport_v2' : 'task_passport_v1',schema:v2 ? p.schemaV2 : p.schema,invalidCode:'TASK_PASSPORT_RESPONSE_INVALID'},
+            format:{name:v2 ? 'task_passport_v2' : 'task_passport_v1',schema:v2 ? p.schemaV2 : p.schema,invalidCode:RESPONSE_INVALID},
             onUsage:usage => tracked?.event({type:'turn.completed',usage}),
           });
-          signal.throwIfAborted();
+        } catch (error) {
+          if (error?.code === RESPONSE_INVALID) journal?.markDiagnostic?.(entry, DIAGNOSTICS.agentFormat);
+          throw error;
+        } finally { tracked?.end(); }
+        signal.throwIfAborted();
+        try {
           run.view.result = validateResult(raw,input);
           run.view.status = 'completed';
-        } finally { tracked?.end(); }
+        } catch (error) {
+          if (error?.code === RESPONSE_INVALID) journal?.markDiagnostic?.(entry, DIAGNOSTICS.proxyResult);
+          throw error;
+        }
       } catch (e) {
         if (signal.aborted) { run.view.status = 'cancelled'; return; }
         const allowed = approval ? /^OPENROUTER_[A-Z_]+$/ : /^(CODEX|CLAUDE|CLI|AGENT)_[A-Z_]+$/;

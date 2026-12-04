@@ -2,7 +2,9 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { once } = require('node:events');
+const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
 const express = require('express');
+const { createTokenJournal } = require('../src/token-journal');
 const { WIRE, WIRE_V2, KEY, mount, validateInput, validateResult } = require('../src/skills/task-passport');
 const profile = require('../src/skills/task-passport/profile');
 const { createApproval, completeStructured } = require('../src/skills/ux-writer/openrouter');
@@ -99,6 +101,12 @@ test('v1 keeps its old model/result shape, layout-only draft and profile', () =>
 async function fixture(t, provider, options = {}) {
   const app=express(), approval=provider==='openrouter'?createApproval(controlKey,3000):null;
   const metrics={entered:0,left:0,calls:0,journal:0,finishes:[]}; let busy=false;
+  let journal = {begin(){metrics.journal++;return {};},within(_e,work){return work();},call(){return {event(){},end(){}};},finish(_e,status){metrics.finishes.push(status);}};
+  if (options.journalRoot) {
+    journal = createTokenJournal(options.journalRoot);
+    const finish = journal.finish;
+    journal.finish = (entry,status) => { metrics.finishes.push(status); return finish(entry,status); };
+  }
   app.use(express.json()); if(approval)app.post('/approval',approval.respond);
   const invoke=async request => { metrics.calls++; assert.equal(request.format.name,'task_passport_v2');
     assert.deepEqual(request.format.schema,profile.schemaV2); assert.match(request.prompt,/Макет сам по себе не закрывает бриф/);
@@ -115,7 +123,7 @@ async function fixture(t, provider, options = {}) {
   mount(app,{approval,agent:provider==='none'?null:{provider,invoke:provider==='openrouter'?()=>assert.fail('fallback'):invoke},
     invoke:provider==='openrouter'?invoke:()=>assert.fail('unexpected OpenRouter'),
     enter(){metrics.entered++;if(busy)return null;busy=true;return()=>{busy=false;metrics.left++;};},
-    journal:{begin(){metrics.journal++;return {};},within(_e,work){return work();},call(){return {event(){},end(){}};},finish(_e,status){metrics.finishes.push(status);}},
+    journal,
   });
   const server=app.listen(0,'127.0.0.1');
   t.after(()=>{server.closeAllConnections();return new Promise(resolve=>server.close(resolve));});await once(server,'listening');
@@ -172,6 +180,30 @@ for(const provider of ['openrouter','codex','claude'])test('v2 typed provider an
     const f=await fixture(t,provider,{invoke}),run=await f.start().then(r=>r.json());if(f.approval)await f.confirm(run.id);
     const failed=await f.wait(run.id,'failed');assert.equal(failed.schemaVersion,WIRE_V2);assert.equal(failed.error,expected);
     assert.doesNotMatch(JSON.stringify(failed),/private upstream text/);assert.equal(f.metrics.left,1);assert.deepEqual(f.metrics.finishes,['failed']);
+  }
+});
+test('invalid passport response keeps its public code and logs only a static failure category', async t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'apollo-passport-diagnostic-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const cases = [
+    { name: 'agent format', invoke: async () => { throw Object.assign(Error('PRIVATE_ERROR_SENTINEL'), { code: 'TASK_PASSPORT_RESPONSE_INVALID' }); }, category: 'task_passport_agent_format_invalid' },
+    { name: 'Proxy result validation', raw: { ...model, privateText: 'MODEL_RESPONSE_SENTINEL' }, category: 'task_passport_proxy_result_invalid' },
+  ];
+  for (const [index, item] of cases.entries()) {
+    const journalRoot = path.join(root, String(index)); fs.mkdirSync(journalRoot);
+    const f = await fixture(t, 'codex', { ...item, journalRoot });
+    const response = await f.start({ ...input, brief: 'PRIVATE_BRIEF_SENTINEL' });
+    assert.equal(response.status, 202);
+    const started = await response.json();
+    const failed = await f.wait(started.id, 'failed');
+    assert.equal(failed.error, 'TASK_PASSPORT_RESPONSE_INVALID');
+    assert.equal(failed.result, undefined);
+    assert.doesNotMatch(JSON.stringify(failed), /PRIVATE_(?:ERROR|BRIEF)_SENTINEL|MODEL_RESPONSE_SENTINEL/);
+    const journal = createTokenJournal(journalRoot), records = journal.read().records;
+    assert.equal(records.length, 1);
+    assert.equal(records[0].diagnosticCategory, item.category);
+    const bytes = fs.readFileSync(path.join(journalRoot, records[0].id + '.json'), 'utf8');
+    assert.doesNotMatch(bytes, /PRIVATE_(?:ERROR|BRIEF)_SENTINEL|MODEL_RESPONSE_SENTINEL/);
   }
 });
 for(const provider of ['openrouter','codex','claude'])test('v2 late completion after cancellation cannot publish a draft: '+provider,async t=>{
