@@ -73,7 +73,7 @@ final class ProxyManager: NSObject {
     private var agentAuthProcess: Process?
     private let figmaConnection = FigmaConnectionController()
     private let codexInstaller = CodexCLIInstaller()
-    private var openRouterKey = OpenRouterConnection.loadKey()
+    private var openRouterKey = OpenRouterConnection.loadKey(enabled: UserDefaults.standard.bool(forKey: OpenRouterConnection.enabledPreference))
     private var openRouterStatus: String?
     private var openRouterChecking = false
     private var openRouterRestartPending = false
@@ -1770,6 +1770,7 @@ final class ProxyManager: NSObject {
     private func selectOpenRouter(_ enabled: Bool) {
         guard canChangeOpenRouter, enabled != openRouterEnabled else { refreshUI(); return }
         UserDefaults.standard.set(enabled, forKey: OpenRouterConnection.enabledPreference)
+        if enabled && openRouterKey == nil { openRouterKey = OpenRouterConnection.loadKey() }
         openRouterStatus = nil
         applyOpenRouterConfiguration()
     }
