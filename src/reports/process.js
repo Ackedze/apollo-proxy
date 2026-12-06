@@ -30,11 +30,13 @@ async function executeCodexProcess(
   assertLocalAgent(CLI_PROVIDER);
   const signal=telemetryContext.signal, budget=telemetryContext.runtimeBudgetMs;
   if (signal?.aborted) return Promise.reject(Object.assign(Error('CLI request cancelled.'),{code:'CLI_CANCELLED',status:499}));
-  if (budget!==undefined && (!Number.isSafeInteger(budget) || budget<1)) return Promise.reject(Object.assign(Error('CLI time budget exhausted.'),{code:'CLI_TIME_BUDGET_EXHAUSTED',status:504}));
-  const maxRuntimeMs=budget===undefined ? CODEX_MAX_RUNTIME_MS : Math.min(budget,CODEX_MAX_RUNTIME_MS);
+  if (budget!=null && (!Number.isSafeInteger(budget) || budget<1)) return Promise.reject(Object.assign(Error('CLI time budget exhausted.'),{code:'CLI_TIME_BUDGET_EXHAUSTED',status:504}));
+  // A null budget disables both host timers. Omitted budgets keep the configured defaults.
+  const maxRuntimeMs=budget===null ? null : Math.min(budget ?? CODEX_MAX_RUNTIME_MS,CODEX_MAX_RUNTIME_MS);
+  const idleTimeoutMs=budget===null ? null : CODEX_IDLE_TIMEOUT_MS;
   if (CLI_PROVIDER === 'claude') {
     return runClaudeProcess({ binary: CLI_AGENT_BIN, codexArgs: args, prompt, outputPath,
-      outputFormat, idleTimeoutMs: CODEX_IDLE_TIMEOUT_MS, maxRuntimeMs, signal,
+      outputFormat, idleTimeoutMs, maxRuntimeMs, signal,
       onProgress: stage => emitCodexProgress(onProgress, stage), analysisStage,
       model: AGENT_MODEL, skillRoot: APOLLO_CODEX_SKILL_ROOT, onEvent: telemetryContext.onEvent, onInput: telemetryContext.onInput });
   }
@@ -74,7 +76,7 @@ async function executeCodexProcess(
     }
 
     let idleTimeout = null;
-    const maxRuntimeTimeout = setTimeout(() => {
+    const maxRuntimeTimeout = maxRuntimeMs === null ? null : setTimeout(() => {
       if (settled) return;
       const err = new Error(
         `Codex validation exceeded the maximum runtime of ${maxRuntimeMs} ms.`
@@ -89,12 +91,12 @@ async function executeCodexProcess(
     }, maxRuntimeMs);
 
     const refreshIdleTimeout = () => {
-      if (settled) return;
+      if (settled || idleTimeoutMs === null) return;
       if (idleTimeout) clearTimeout(idleTimeout);
       idleTimeout = setTimeout(() => {
         if (settled) return;
         const err = new Error(
-          `Codex validation produced no output for ${CODEX_IDLE_TIMEOUT_MS} ms.`
+          `Codex validation produced no output for ${idleTimeoutMs} ms.`
         );
         err.status = 504;
         err.code = 'CODEX_IDLE_TIMEOUT';
@@ -103,7 +105,7 @@ async function executeCodexProcess(
         settled = true;
         clearTimeout(maxRuntimeTimeout);
         reject(err);
-      }, CODEX_IDLE_TIMEOUT_MS);
+      }, idleTimeoutMs);
     };
     refreshIdleTimeout();
 
@@ -157,13 +159,13 @@ async function executeCodexProcess(
       err.status = 503;
       reject(err);
     });
-    child.on('close', async (code) => {
+    child.on('close', async (code, signal) => {
       if (settled) return;
       cleanup();
       settled = true;
       if (failure) {reject(failure);return;}
       if (code !== 0) {
-        reject(buildCodexProcessExitError(code, stderr, stdout));
+        reject(buildCodexProcessExitError(code, stderr, stdout, signal));
         return;
       }
 
@@ -221,7 +223,7 @@ function isCodexAuthenticationFailure(stderr) {
 }
 
 
-function buildCodexProcessExitError(exitCode, stderr, stdout = '') {
+function buildCodexProcessExitError(exitCode, stderr, stdout = '', signal) {
   if (isCodexAuthenticationFailure(stderr)) {
     const err = new Error(
       'Codex authorization is required. Open ApolloProxyControl and choose Authorize Codex.'
@@ -251,6 +253,9 @@ function buildCodexProcessExitError(exitCode, stderr, stdout = '') {
   const err = new Error(`Codex exited with code ${exitCode}.`);
   err.status = 502;
   err.code = 'CODEX_PROCESS_FAILED';
+  err.processExit = {event:'close',
+    ...(Number.isSafeInteger(exitCode) ? {exitCode} : {}),
+    ...(['SIGHUP','SIGINT','SIGQUIT','SIGILL','SIGTRAP','SIGABRT','SIGBUS','SIGFPE','SIGKILL','SIGSEGV','SIGPIPE','SIGALRM','SIGTERM'].includes(signal) ? {signal} : {})};
   err.details = {
     stderr: String(stderr || '').trim().slice(-2000) || null,
     stdout: String(stdout || '').trim().slice(-2000) || null,

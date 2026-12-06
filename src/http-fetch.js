@@ -1,12 +1,22 @@
 'use strict';
-const { EnvHttpProxyAgent } = require('undici');
+const { EnvHttpProxyAgent, getGlobalDispatcher } = require('undici');
 let dispatcher;
 
-function proxyFetch(url, options = {}) {
+function proxyFetch(url, { disableResponseTimeouts = false, ...options } = {}) {
   const configured = ['http_proxy', 'https_proxy', 'HTTP_PROXY', 'HTTPS_PROXY'].some(key => process.env[key]);
-  if (!configured) return globalThis.fetch(url, options);
-  dispatcher ??= new EnvHttpProxyAgent();
-  return globalThis.fetch(url, { ...options, dispatcher: options.dispatcher || dispatcher });
+  if (configured) {
+    dispatcher ??= new EnvHttpProxyAgent();
+    options.dispatcher ||= dispatcher;
+  }
+  if (disableResponseTimeouts) {
+    const selected = options.dispatcher || getGlobalDispatcher();
+    options.dispatcher = {
+      dispatch(request, handler) {
+        return selected.dispatch({ ...request, headersTimeout: 0, bodyTimeout: 0 }, handler);
+      },
+    };
+  }
+  return globalThis.fetch(url, options);
 }
 
 async function readBytes(response, maxBytes) {

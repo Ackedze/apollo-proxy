@@ -89,12 +89,13 @@ async function configFixture(t) {
         appRepository:'fixture/app', dataRepository:'fixture/data', signingIdentity:'a'.repeat(40), sparklePublicKey:Buffer.alloc(32).toString('base64'),
         expected:{workflow:'direct-cli-mcp-v1',runtimeId:'b'.repeat(64),auditDataId:'c'.repeat(64),skills:{'ab-generate-custom-landing':'0.6.0','ab-audit-figma':'0.4.4','figma-layer-name-hygiene':'0.2.0'}},
         previousAppReleaseId:10,priorChannels:{'1.4.31':'d'.repeat(40)} };
+    c.notes = { app: 'Исправлена загрузка обновлений.' };
     for(const k of ['proxyRoot','runtimeRoot','baseRuntimeRoot','baseRelease','knowledgeRoot','skillsRoot','previousApp','previousData','apolloRoot','sparkleTools']){
         c[k]=path.join(f.root,k);await fs.mkdir(c[k]);
     }
     c.nodeSource=path.join(f.root,'node');await fs.writeFile(c.nodeSource,'node');
     for(const n of ['src','scripts','schemas','node_modules','codex-workspace/.agents/skills/apollo-design-validator','macos-app/Sources','macos-app/scripts'])await fs.mkdir(path.join(c.proxyRoot,n),{recursive:true});
-    for(const n of ['package-lock.json','server.js','macos-app/Package.swift','test/landing-direct.test.js','test/landing-direct-cli.test.js','test/landing-knowledge-mcp.test.js']){
+    for(const n of ['package-lock.json','server.js','recipes/catalog.json','.env.example','codex-workspace/AGENTS.md','macos-app/Package.swift','test/landing-direct.test.js','test/landing-direct-cli.test.js','test/landing-knowledge-mcp.test.js']){
         const p=path.join(c.proxyRoot,n);await fs.mkdir(path.dirname(p),{recursive:true});await fs.writeFile(p,n);
     }
     await v.json(path.join(c.proxyRoot,'package.json'),{version:c.version});
@@ -111,6 +112,67 @@ test('complete configuration pins all four regression sources; missing leaf refu
     await assert.rejects(runner.configuration(f.file),{code:'RELEASE_INPUT_PATH_UNSAFE',detail:'test/landing-direct-cli.test.js'});
     assert.equal(sync.existsSync(c.outputRoot),false);
 });
+test('every release requires notes and passes the same text to the appcast producer', async t => {
+    const f = await configFixture(t);
+    const config = await runner.configuration(f.file);
+    assert.equal(runner.environment(config, runner.locations(config)).APOLLO_APP_RELEASE_NOTES, f.c.notes.app);
+    for (const notes of [undefined, {}, { app: '' }, { app: ' \n\t ' }]) {
+        await v.json(f.file, { ...f.c, notes });
+        await assert.rejects(runner.configuration(f.file), { code: 'RELEASE_NOTES_REQUIRED' });
+    }
+    assert.equal(sync.existsSync(f.c.outputRoot), false);
+});
+test('signed-app verification rejects absent or changed notes even when the archive and signature are valid', async t => {
+    const f = await fixture(t), signed = path.join(f.root, 'signed'); await fs.mkdir(signed);
+    const key = crypto.generateKeyPairSync('ed25519');
+    const publicKey = key.publicKey.export({ type: 'spki', format: 'der' }).subarray(-32).toString('base64');
+    const archive = path.join(signed, 'app.zip');
+    await v.command('python3', ['-c', 'import zipfile,sys;z=zipfile.ZipFile(sys.argv[1],"w");z.writestr("App.app/Contents/Resources/embedded-proxy/runtime/seed/.activation-required","");z.close()', archive]);
+    const bytes = await fs.readFile(archive), signature = crypto.sign(null, bytes, key.privateKey).toString('base64');
+    const c = { version: '1.4.68', buildNumber: '2', previousApp: 'old.app', signingIdentity: 'a'.repeat(40), sparklePublicKey: publicKey, notes: { app: 'Параллельная загрузка обновлений.' } };
+    const l = { app: 'new.app', signed, descriptor: 'https://example.test/current.json', appBase: 'https://github.com/example/proxy/releases/download/v1.4.68' };
+    const plist = { CFBundleShortVersionString: c.version, CFBundleVersion: c.buildNumber, SUPublicEDKey: publicKey, SUFeedURL: 'https://example.test/appcast.xml', ApolloDataActivationRequired: true, ApolloDataDescriptorURL: l.descriptor };
+    await v.json(path.join(signed, 'release.json'), { version: c.version, build: c.buildNumber, archive: 'app.zip', bytes: bytes.length, sha256: v.sha(bytes), feedURL: plist.SUFeedURL, publicKey });
+    const run = async (bin, args) => {
+        if (bin === 'codesign') return { stdout: 'designated => certificate ' + c.signingIdentity, stderr: '' };
+        if (bin === 'lipo') return { stdout: 'arm64 x86_64', stderr: '' };
+        if (bin === 'python3' && args[1].includes('plistlib')) return { stdout: JSON.stringify({ ...plist, ...(args[2] === c.previousApp ? { CFBundleVersion: '1' } : {}) }) };
+        return v.command(bin, args);
+    };
+    const writeFeed = notes => fs.writeFile(path.join(signed, 'appcast.xml'), `<rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle"><channel><item>${notes === undefined ? '' : '<description sparkle:format="plain-text">' + notes + '</description>'}<enclosure url="${l.appBase}/app.zip" length="${bytes.length}" sparkle:edSignature="${signature}"/></item></channel></rss>`);
+    await writeFeed(c.notes.app); await v.appVerification({ c, l, run });
+    for (const notes of [undefined, 'Другой текст.']) {
+        await writeFeed(notes);
+        await assert.rejects(v.appVerification({ c, l, run }), { code: 'RELEASE_NOTES_INVALID' });
+    }
+});
+test('producer preserves root payload and startup inputs; incomplete or changed delivery refuses', async t => {
+    const f = await configFixture(t), copied = path.join(f.root, 'copied');
+    await fs.writeFile(path.join(f.c.proxyRoot, 'src/probe.js'), 'accepted code');
+    await fs.writeFile(path.join(f.c.proxyRoot, '.env'), 'private-not-for-delivery');
+    await runner.copySource(f.c.proxyRoot, copied);
+    assert.equal(sync.existsSync(path.join(copied, '.env')), false);
+    const inputs = ['recipes/catalog.json', '.env.example', 'codex-workspace/AGENTS.md'];
+    const pins = await runner.inventory(await runner.configuration(f.file));
+    for (const name of inputs) {
+        assert((await fs.readFile(path.join(copied, name))).equals(await fs.readFile(path.join(f.c.proxyRoot, name))));
+        assert(pins.some(row => row.path === path.join(f.c.proxyRoot, name)));
+    }
+    await v.sourceDelivery(f.c.proxyRoot, copied);
+    for (const name of [...inputs, 'server.js', 'src/probe.js']) {
+        const file = path.join(copied, name), bytes = await fs.readFile(file);
+        await fs.unlink(file);
+        await assert.rejects(v.sourceDelivery(f.c.proxyRoot, copied), { code: 'RELEASE_SOURCE_DELIVERY_MISMATCH' });
+        await fs.writeFile(file, 'changed delivery');
+        await assert.rejects(v.sourceDelivery(f.c.proxyRoot, copied), { code: 'RELEASE_SOURCE_DELIVERY_MISMATCH' });
+        await fs.writeFile(file, bytes);
+    }
+    await fs.writeFile(path.join(copied, 'src/unexpected.js'), 'unexpected code');
+    await assert.rejects(v.sourceDelivery(f.c.proxyRoot, copied), { code: 'RELEASE_SOURCE_DELIVERY_MISMATCH' });
+    await fs.unlink(path.join(copied, 'src/unexpected.js'));
+    await v.sourceDelivery(f.c.proxyRoot, copied);
+});
+
 test('new files in an accepted input set invalidate resume', async t => {
     const f=await fixture(t),dir=path.join(f.root,'inputs');await fs.mkdir(dir);await fs.copyFile(f.input,path.join(dir,'one'));
     const options={...f.options,inputs:()=>v.tree(dir)};await runner.runRelease(f.c,options);f.calls.length=0;

@@ -40,6 +40,7 @@ function catalogEntries(bytes){
 function catalogEntry(bytes){return catalogEntries(bytes).find(e=>e.id===ID);}
 function packageFiles(bytes,expectedId=ID){
   const value=parse(bytes);
+  if(require('./editorial').isSchema(value.schemaVersion))return require('./editorial').descriptorFiles(value,expectedId);
   if(value.schemaVersion===uxWriter.PACKAGE_SCHEMA){
     if(!exact(value,['schemaVersion','id','version','name','description','executorId','files'])
       ||expectedId!==uxWriter.ID||value.id!==expectedId||value.executorId!==uxWriter.EXECUTOR
@@ -92,7 +93,7 @@ function skillPackages(root,manifest){
  return manifest.files.filter(pin=>/^skills\/[a-z0-9][a-z0-9-]{0,79}\/manifest\.json$/.test(pin.file)).map(pin=>{
   const id=pin.file.split('/')[1],bytes=fs.readFileSync(path.join(root,pin.file)),descriptor=parse(bytes);
   if(bytes.length!==pin.bytes||sha(bytes)!==pin.sha256)fail();
-  packageFiles(bytes,id);if(id!==LANDING_ID&&![GENERATION_EXECUTOR,AUDIT_EXECUTOR,uxWriter.EXECUTOR,textReviewer.EXECUTOR].includes(descriptor.executorId))fail();
+  packageFiles(bytes,id);if(id!==LANDING_ID&&![GENERATION_EXECUTOR,AUDIT_EXECUTOR,uxWriter.EXECUTOR,textReviewer.EXECUTOR,'apollo.task-passport'].includes(descriptor.executorId))fail();
   return{id,descriptor,files:descriptor.files};
  });
 }

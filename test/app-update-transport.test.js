@@ -78,6 +78,47 @@ test('Sparkle relay rejects an oversized declared archive before forwarding its 
   assert.equal((await fetch(relay.baseURL + '/archive?url=' + encodeURIComponent(archiveURL))).status, 502);
 });
 
+test('a slow archive keeps downloading as long as bytes arrive before the inactivity timeout', async t => {
+  const chunks = ['one', 'two', 'three', 'four'];
+  const relay = await startTransport({ feedURL, timeoutMs: 500, request: async (url, { signal }) => new Response(new ReadableStream({
+    start(controller) {
+      let i = 0;
+      controller.enqueue(Buffer.from(chunks[i++]));
+      const timer = setInterval(() => {
+        controller.enqueue(Buffer.from(chunks[i++]));
+        if (i === chunks.length) {
+          clearInterval(timer);
+          controller.close();
+        }
+      }, 200);
+      signal.addEventListener('abort', () => {
+        clearInterval(timer);
+        controller.error(signal.reason);
+      }, { once: true });
+    }
+  })) });
+  t.after(() => relay.close());
+  const response = await fetch(relay.baseURL + '/archive?url=' + encodeURIComponent(archiveURL), {
+    signal: AbortSignal.timeout(3000)
+  });
+  assert.equal(await response.text(), chunks.join(''));
+});
+
+test('a stalled archive is interrupted instead of completing a partial download', async t => {
+  const relay = await startTransport({ feedURL, timeoutMs: 250, request: async (url, { signal }) => new Response(new ReadableStream({
+    start(controller) {
+      controller.enqueue(Buffer.from('first'));
+      signal.addEventListener('abort', () => controller.error(signal.reason), { once: true });
+    }
+  })) });
+  t.after(() => relay.close());
+  const response = await fetch(relay.baseURL + '/archive?url=' + encodeURIComponent(archiveURL), {
+    signal: AbortSignal.timeout(3000)
+  });
+  assert.equal(response.status, 200);
+  await assert.rejects(response.text());
+});
+
 test('Sparkle relay does not complete a truncated archive as a successful download', async t => {
   const relay = await startTransport({ feedURL, request: async () => new Response('part', {
     headers: { 'Content-Length': '8' }
@@ -106,4 +147,97 @@ test('cancelling the Sparkle download aborts the upstream request', async t => {
   assert.equal(Buffer.from((await reader.read()).value).toString(), 'first');
   await reader.cancel();
   await upstreamAborted;
+});
+
+const rangeChunk = 4 * 1024 * 1024;
+function rangeResponse(archive, options, change = () => {}) {
+  const [, low, high] = /^bytes=(\d+)-(\d+)$/.exec(options.headers.Range);
+  const start = Number(low), end = Math.min(Number(high), archive.length - 1);
+  const result = { body: archive.subarray(start, end + 1), status: 206,
+    headers: { 'Content-Range': `bytes ${start}-${end}/${archive.length}`, ETag: '"accepted-archive"' } };
+  change(result, start, end);
+  return new Response(result.body, { status: result.status, headers: result.headers });
+}
+
+test('the real Sparkle relay downloads ranges concurrently and streams the original ZIP in order', async t => {
+  const archive = Buffer.alloc(5 * rangeChunk + 17);
+  for (let i = 0; i < archive.length; i += rangeChunk) archive.fill(i / rangeChunk + 1, i, Math.min(i + rangeChunk, archive.length));
+  let active = 0, maxActive = 0;
+  const calls = [];
+  const relay = await startTransport({ feedURL, request: async (url, options) => {
+    calls.push(options.headers);
+    active++; maxActive = Math.max(maxActive, active);
+    await new Promise(resolve => setTimeout(resolve, options.headers.Range.startsWith('bytes=4194304-') ? 30 : 5));
+    active--;
+    return rangeResponse(archive, options);
+  } });
+  t.after(() => relay.close());
+  const response = await fetch(relay.baseURL + '/archive?url=' + encodeURIComponent(archiveURL));
+  assert.equal(Number(response.headers.get('content-length')), archive.length);
+  assert.deepEqual(Buffer.from(await response.arrayBuffer()), archive);
+  assert(maxActive > 1 && maxActive <= 4, 'updater must actually overlap bounded requests');
+  assert.equal(calls.length, 6);
+  assert(calls.slice(1).every(headers => headers['If-Range'] === '"accepted-archive"'));
+  assert(calls.every(headers => !new Headers(headers).has('authorization')));
+});
+
+test('invalid later ranges fail the Sparkle download instead of mixing or accepting incomplete bytes', async t => {
+  const archive = Buffer.alloc(rangeChunk + 17, 42);
+  const faults = {
+    ignored: result => { result.status = 200; },
+    offset: result => { result.headers['Content-Range'] = `bytes 0-16/${archive.length}`; },
+    total: result => { result.headers['Content-Range'] = `bytes ${rangeChunk}-${archive.length - 1}/${archive.length + 1}`; },
+    short: result => { result.body = result.body.subarray(1); },
+    excess: result => { result.body = Buffer.concat([result.body, Buffer.from('x')]); },
+    changed: result => { result.headers.ETag = '"different-archive"'; }
+  };
+  for (const [name, change] of Object.entries(faults)) await t.test(name, async t => {
+    const relay = await startTransport({ feedURL, request: async (url, options) => rangeResponse(archive, options,
+      (result, start) => { if (start) change(result); }) });
+    t.after(() => relay.close());
+    await assert.rejects(async () => {
+      const response = await fetch(relay.baseURL + '/archive?url=' + encodeURIComponent(archiveURL));
+      await response.arrayBuffer();
+    });
+  });
+});
+
+test('cancelling a parallel Sparkle download aborts every pending range', async t => {
+  const archive = Buffer.alloc(5 * rangeChunk, 42);
+  let pending = 0;
+  let started;
+  const workersStarted = new Promise(resolve => { started = resolve; });
+  const relay = await startTransport({ feedURL, request: async (url, options) => {
+    if (options.headers.Range === `bytes=0-${rangeChunk - 1}`) return rangeResponse(archive, options);
+    return new Promise((resolve, reject) => {
+      pending++;
+      if (pending === 4) started();
+      options.signal.addEventListener('abort', () => { pending--; reject(options.signal.reason); }, { once: true });
+    });
+  } });
+  t.after(() => relay.close());
+  const response = await fetch(relay.baseURL + '/archive?url=' + encodeURIComponent(archiveURL));
+  const reader = response.body.getReader();
+  await reader.read();
+  await workersStarted;
+  await reader.cancel();
+  await new Promise(resolve => setTimeout(resolve, 20));
+  assert.equal(pending, 0);
+});
+
+test('an invalid out-of-order range promptly aborts an earlier stalled request', async t => {
+  const archive = Buffer.alloc(3 * rangeChunk, 42);
+  let aborted = false;
+  const relay = await startTransport({ feedURL, request: async (url, options) => {
+    if (options.headers.Range.startsWith(`bytes=${rangeChunk}-`)) return new Promise((resolve, reject) => {
+      options.signal.addEventListener('abort', () => { aborted = true; reject(options.signal.reason); }, { once: true });
+    });
+    return rangeResponse(archive, options, (result, start) => { if (start) result.status = 200; });
+  } });
+  t.after(() => relay.close());
+  await assert.rejects(async () => {
+    const response = await fetch(relay.baseURL + '/archive?url=' + encodeURIComponent(archiveURL), { signal: AbortSignal.timeout(1000) });
+    await response.arrayBuffer();
+  });
+  assert.equal(aborted, true);
 });

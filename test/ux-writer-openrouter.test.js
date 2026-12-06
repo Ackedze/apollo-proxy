@@ -112,3 +112,9 @@ test('cancelling the current approval promotes the next review; its own timeout 
   assert.equal(approval.current,null);
   assert.equal(confirm(approval,'second','late-key'),409);
 });
+
+
+test('ordinary UX malformed JSON has a safe typed reason without changing provider failure or timeout',async()=>{
+ const original=require('../src/skills/ux-writer/openrouter');
+ await assert.rejects(original.complete({key:'synthetic-key',prompt:'synthetic',transport:async()=>Response.json({choices:[{finish_reason:'stop',message:{content:'private-not-json'}}]})}),e=>{assert.equal(e.code,'UX_WRITER_RESPONSE_INVALID');assert.deepEqual(e.editorialValidation,{code:'UX_WRITER_RESPONSE_INVALID',reason:'FINAL_JSON_INVALID'});assert(!JSON.stringify(e.editorialValidation).includes('private'));return true;});
+});

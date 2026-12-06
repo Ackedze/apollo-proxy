@@ -9,6 +9,7 @@ const os = require('node:os');
 const path = require('node:path');
 const v2 = require('../src/skills/text-reviewer/v2');
 const p = require('../src/skills/text-reviewer/profile');
+const legacy = require('../src/skills/text-reviewer/result');
 const {mount,ROUTE,KEY} = require('../src/skills/text-reviewer');
 const {completeStructured,createApproval} = require('../src/skills/ux-writer/openrouter');
 const data = require('../src/data-release');
@@ -151,19 +152,21 @@ test('incomplete critical inventory and invalid observations never create a cand
   assert.ok(kinds(v2.initialGates(b,missing).uxWriter).includes('ux_writer_unknown'));
 });
 
-async function host(t,overrides={}) {
-  const app=express(),approval=createApproval('a'.repeat(64),4000),headers={'Content-Type':'application/json',[KEY]:'d'.repeat(64)};
+async function host(t,overrides={},reviewInput=input(),approvalTimeoutMs=4000) {
+  const app=express(),approval=createApproval('a'.repeat(64),approvalTimeoutMs),headers={'Content-Type':'application/json',[KEY]:'d'.repeat(64)};
   app.use(express.json());app.post('/approve',approval.respond);
   let calls=0,begin=0;
   const instance=mount(app,{approval,approvalSupported:true,loadSkill:() => profile,
     journal:{begin(){begin++;},call(){return {end(){}};}},
     invoke:opts => completeStructured({...opts,transport:async (url,request) => {
+      assert.equal(request.signal,opts.cancellation);
+      assert.equal(request.disableResponseTimeouts,true);
       calls++;const body=JSON.parse(request.body),parts=body.messages[0].content;
       const prompt=parts[0].text;
       assert.ok(!/uxWriterEvidence|actorRef|editorDecision|synthetic-ux-run/.test(prompt));
       assert.equal(body.response_format.json_schema.name,'text_reviewer_v2');
-      assert.equal(parts.filter(p => p.type==='image_url').length,2);
-      return Response.json({choices:[{finish_reason:'stop',message:{content:JSON.stringify(raw())}}]});
+      assert.equal(parts.filter(p => p.type==='image_url').length,reviewInput.screens.length);
+      return Response.json({choices:[{finish_reason:'stop',message:{content:JSON.stringify(raw(reviewInput))}}]});
     }}),...overrides});
   const server=app.listen(0,'127.0.0.1');t.after(() => {server.closeAllConnections();return new Promise(r => server.close(r));});
   await once(server,'listening');const base='http://127.0.0.1:'+server.address().port;
@@ -191,7 +194,7 @@ for(const provider of ['codex','claude']) test('OpenRouter OFF reviews screensho
     }}});
   assert.equal((await (await fetch(h.base+ROUTE+'/status')).json()).available,true);
   const started=await (await h.post(ROUTE+'/runs',input())).json();assert.equal(started.status,'analyzing');
-  const result=await terminal(h,started);assert.equal(result.status,'completed');assert.equal(result.result.model,provider+'-selected');
+  const result=await terminal(h,started);assert.equal(result.status,'completed');assert.equal(result.result.model,provider+'-selected');assert.equal(result.editorialDiagnostics.provider,provider);assert.equal(result.editorialDiagnostics.model,provider+'-selected');assert.equal(result.editorialDiagnostics.status,'completed');assert.equal(result.editorialDiagnostics.outcome,result.result.recommendation.status);assert(!Object.hasOwn(result,'editorialCheck'));assert(!JSON.stringify(result.editorialDiagnostics).includes(png));
   assert.equal(result.result.editorDecision.status,'pending');assert.equal(calls,1);assert.equal(h.calls(),0);assert.equal(journalCalls,0);
 });
 
@@ -199,7 +202,7 @@ test('selected agent failures remain typed and never fall back to OpenRouter',as
   for(const code of ['CODEX_AUTH_REQUIRED','CLAUDE_AUTH_REQUIRED','AGENT_MODEL_UNAVAILABLE']) {
     const h=await host(t,{approval:null,agent:{provider:'codex',model:'selected',invoke:async()=>{throw Object.assign(Error('fixture'),{code});}}});
     const view=await (await h.post(ROUTE+'/runs',input())).json(),state=await terminal(h,view);
-    assert.equal(state.status,'failed');assert.equal(state.error,code);assert.equal(state.result,undefined);assert.equal(h.calls(),0);
+    assert.equal(state.status,'failed');assert.equal(state.error,code);assert.equal(state.editorialDiagnostics.status,'failed');assert.equal(state.editorialDiagnostics.failure.code,code);assert.equal(state.editorialDiagnostics.phase,'provider');assert.equal(state.result,undefined);assert.equal(h.calls(),0);
   }
 });
 
@@ -216,7 +219,7 @@ test('agent cancellation and stopped preflight publish no partial result',async 
   const h=await host(t,{approval:null,agent:{provider:'codex',model:'selected',invoke:async({cancellation})=>{entered();await new Promise(resolve=>{release=resolve;});cancellation.throwIfAborted();return raw();}}});
   const view=await (await h.post(ROUTE+'/runs',input())).json();await ready;
   const stopped=await (await h.post(ROUTE+'/runs/'+view.id+'/cancel',{})).json();release();
-  assert.equal(stopped.status,'cancelled');assert.equal(stopped.result,undefined);
+  assert.equal(stopped.status,'cancelled');assert.equal(stopped.editorialDiagnostics.status,'cancelled');assert(stopped.editorialDiagnostics.steps.some(s=>s.phase==='provider'&&s.status==='cancelled'));assert.equal(stopped.result,undefined);
   const body=input();body.passport=[];
   const preflight=await host(t,{approval:null,agent:{provider:'codex',invoke:async()=>{assert.fail('Stopped review invoked agent');}}});
   const result=await (await preflight.post(ROUTE+'/runs',body)).json();assert.equal(result.status,'completed');assert.equal(result.result.recommendation.status,'stopped');
@@ -246,7 +249,8 @@ test('HTTP status and stopped preflight need no approval, slot, journal or provi
     else {b.passport=[];b.passportEvidence=null;}
     const result=await (await h.post(ROUTE+'/runs',b)).json();
     assert.equal(result.status,'completed');assert.equal(result.schemaVersion,v2.WIRE);
-    assert.equal(result.result.recommendation.status,'stopped');assert.equal(result.result.history,null);
+    assert.equal(result.result.recommendation.status,'stopped');assert.equal(result.result.history,null);assert.equal(result.editorialDiagnostics.status,'completed');assert.equal(result.editorialDiagnostics.phase,'context_gate');assert.equal(result.editorialDiagnostics.outcome,'stopped');assert(!result.editorialDiagnostics.steps.some(s=>s.phase==='provider'));assert.equal(result.editorialDiagnostics.provider,undefined);assert(result.editorialDiagnostics.reasonCodes.length);assert(!JSON.stringify(result.editorialDiagnostics).includes(png));
+    if(process.env.APOLLO_DIAGNOSTIC_FIXTURES==='1')t.diagnostic('EDITORIAL_RUN_DTO '+JSON.stringify({name:'reviewer-pre-provider-stop',status:result.status,editorialDiagnostics:result.editorialDiagnostics}));
     assert.equal(h.instance.busy(),false);assert.equal(h.approval.current,null);
     const polled=await (await fetch(h.base+ROUTE+'/runs/'+result.id,{headers:h.headers})).json();
     assert.deepEqual(polled,result);
@@ -254,13 +258,16 @@ test('HTTP status and stopped preflight need no approval, slot, journal or provi
   assert.equal(h.calls(),0);assert.equal(h.begin(),0);
 });
 
-test('HTTP fake OpenRouter after correlated approval, privacy and cancellation',async t => {
-  const h=await host(t);
+test('HTTP fake OpenRouter waits beyond the default approval timer and supports cancellation',async t => {
+  const h=await host(t,{},input(),10);
   const first=await (await h.post(ROUTE+'/runs',input())).json();
   assert.equal(first.status,'awaiting_approval');assert.equal(h.calls(),0);
-  await h.post(ROUTE+'/runs/'+first.id+'/cancel',{});
+  const cancelled=await (await h.post(ROUTE+'/runs/'+first.id+'/cancel',{})).json();
+  assert.equal(cancelled.status,'cancelled');assert.equal(h.approval.current,null);
   const next=await (await h.post(ROUTE+'/runs',input())).json();
   assert.equal((await fetch(h.base+ROUTE+'/runs/'+next.id)).status,404);
+  await new Promise(resolve=>setTimeout(resolve,30));
+  assert.equal(h.approval.current?.runId,next.id);
   await h.post('/approve',{runId:next.id,key:'synthetic-key'},{'Content-Type':'application/json','X-Apollo-Code-Key':'a'.repeat(64)});
   let result;
   for (let n=0;n<80;n++) {
@@ -270,6 +277,38 @@ test('HTTP fake OpenRouter after correlated approval, privacy and cancellation',
   }
   assert.equal(result.status,'completed',JSON.stringify(result));
   assert.equal(result.result.recommendation.status,'fast_track_candidate');assert.equal(h.calls(),1);
+});
+
+test('25 screens reach OpenRouter approval, complete v2 evidence and remain valid in v1',async t => {
+  const b=input();
+  for (let i=3;i<=25;i++) {
+    const from=b.screens.at(-1).id, to='12:'+i;
+    b.screens.push({id:to,name:'Экран '+i,image:png,texts:[{id:'32:'+i,text:'Текст '+i,role:'title'}]});
+    b.links.push({from,to,signal:'prototype'});
+    b.passportEvidence.links.push({from,to,signal:'prototype',confidence:'high',confirmation:'observed'});
+  }
+  b.scope.screenIds=b.screens.map(s=>s.id).sort();
+  b.scope.scopeRevision=v2.scopeRevision(b);
+  Object.assign(b.uxWriterEvidence.pin,b.scope);
+  assert.equal(v2.validateInput(b),true);
+  const {scope,passportEvidence,uxWriterEvidence,...classicInput}=b;
+  classicInput.schemaVersion=p.WIRE;
+  assert.equal(legacy.validateInput(classicInput),true);
+  const {criticalCopy,...classicOutput}=raw(b);
+  assert.equal((await legacy.review(classicOutput,classicInput,profile,options)).screens.length,25);
+
+  const h=await host(t,{},b);
+  const started=await (await h.post(ROUTE+'/runs',b)).json();
+  assert.equal(started.status,'awaiting_approval');
+  assert.equal(h.calls(),0);
+  assert.deepEqual(h.approval.current,{runId:started.id,kind:'text-reviewer',reviewScreens:25,previous:0});
+  await h.post('/approve',{runId:started.id,key:'synthetic-key'},{'Content-Type':'application/json','X-Apollo-Code-Key':'a'.repeat(64)});
+  const done=await terminal(h,started);
+  assert.equal(done.status,'completed',JSON.stringify(done));
+  assert.equal(done.result.screens.length,25);
+  assert.equal(done.result.gates.criticalTexts.status,'passed');
+  assert.equal(done.result.gates.uxWriter.status,'passed');
+  assert.equal(done.result.recommendation.status,'fast_track_candidate');
 });
 
 test('HTTP usable legacy evidence runs classic without leaking host gates into model',async t => {
@@ -325,5 +364,5 @@ test('actual packaged profile reads UX descriptor from its release and guards la
   const loaded=p.load(release,runtime),ux=loaded.uxWriterProfile();
   assert.equal(ux.releaseId,manifest.id);assert.equal(ux.version,JSON.parse(fs.readFileSync(path.join(source,'ux-writer-v2/manifest.json'))).version);
   loaded.assertCurrent();fs.appendFileSync(path.join(release,'skills/ux-writer-v2/manifest.json'),' ');
-  assert.throws(() => loaded.assertCurrent(),/Changed skill file/);
+  assert.throws(() => loaded.assertCurrent(),loaded.original ? {code:'EDITORIAL_SOURCE_INVALID'} : /Changed skill file/);
 });

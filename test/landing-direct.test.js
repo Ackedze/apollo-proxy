@@ -74,7 +74,7 @@ test('new chats default to B and explicit modes remain pinned after the first me
   assert.deepEqual(resumed.structureSources,prompt.structureSources);
   assert.deepEqual(resumed.knowledgeFiles,prompt.knowledgeFiles);
   if(mode==='B')assert.match(f.calls[1].prompt,/sections of the single knowledgeFiles.workflow file, not filesystem paths/);
-  for(const call of [f.calls[0],f.calls[1]]){assert.equal((call.prompt.match(/Keep message concise and in Russian\./g)||[]).length,1);assert.match(call.prompt,/bold the question/);assert.match(call.prompt,/\[к макету\]\(actual Figma URL\)/);assert.match(call.prompt,/Keep ownership IDs and component property names in structured evidence, not user-facing prose/);}
+  for(const call of [f.calls[0],f.calls[1]]){assert.equal((call.prompt.match(/Keep message concise and in Russian\./g)||[]).length,1);assert.match(call.prompt,/bold the question/);assert.match(call.prompt,/\[к макету\]\(actual Figma URL\)/);assert.match(call.prompt,/Keep ownership IDs and component property names in structured evidence, not user-facing prose/);assert.match(call.prompt,/Load descriptions and argument schemas only for the tools needed by the current operation/);assert.match(call.prompt,/When a tool name is unknown, list matching names first/);assert.match(call.prompt,/all existing tools and permissions remain available/);}
  }
 });
 test('legacy records keep their mode and source pins still prevent stale file reads',async t=>{
@@ -478,6 +478,12 @@ test('a concrete structural failure repairs the same revision once and checks th
   assert.equal(chat.execution.recipeValidation.passed,repaired);
   assert.equal(chat.execution.structureApproved,false);
   assert.equal(chat.status,repaired?'needs-structure-approval':'interrupted');
+  for(const call of [first,repair]){
+   assert.match(call.prompt,/Proxy reads and executes the pinned data-only verification declaration/);
+   assert.match(call.prompt,/Do not read or reproduce that machine declaration/);
+   assert.match(call.prompt,/references\/rules\/verification\.md and the applicable Markdown component recipes/);
+   assert.doesNotMatch(call.prompt,/Read that data-only declaration and its recipe sources/);
+  }
  });
 });
 test('a question or an unknown host check prevents automatic edits',async t=>{

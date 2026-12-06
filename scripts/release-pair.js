@@ -10,11 +10,21 @@ const { createPublisher } = require('./release-pair-github');
 const SCHEMA = 'apollo.paired-release.v1';
 const PHASES = ['preflight', 'prepare', 'verify', 'data', 'public-data', 'channel', 'migration', 'recovery', 'app', 'public-app', 'final'];
 const SOURCE = ['package.json', 'package-lock.json', 'server.js', 'src', 'scripts', 'schemas', 'node_modules',
+    'recipes/catalog.json', '.env.example', 'codex-workspace/AGENTS.md',
     'codex-workspace/.agents/skills/apollo-design-validator', 'macos-app/Package.swift',
     'macos-app/Package.resolved', 'macos-app/Sources', 'macos-app/scripts'];
 const ROOTS = ['proxyRoot', 'runtimeRoot', 'baseRuntimeRoot', 'baseRelease', 'knowledgeRoot',
     'skillsRoot', 'previousApp', 'previousData', 'apolloRoot', 'sparkleTools', 'nodeSource'];
 const TESTS = ['landing-direct.test.js', 'landing-direct-cli.test.js', 'landing-knowledge-mcp.test.js'];
+
+async function copySource(root, destination) {
+    for (const name of SOURCE) {
+        const from = path.join(root, name);
+        if (!sync.existsSync(from) && name.endsWith('Package.resolved')) continue;
+        await fs.mkdir(path.dirname(path.join(destination, name)), { recursive: true });
+        await fs.cp(from, path.join(destination, name), { recursive: true, filter: async p => !(await fs.lstat(p)).isSymbolicLink() });
+    }
+}
 
 function previousChannel(c, app) {
     // An app-only release can keep the preceding data channel.
@@ -26,6 +36,7 @@ async function configuration(file) {
     const raw = await v.read(file);
     v.check(raw.schemaVersion === SCHEMA, 'RELEASE_CONFIG_INVALID');
     const c = { ...raw };
+    v.check(typeof c.notes?.app === 'string' && c.notes.app.trim(), 'RELEASE_NOTES_REQUIRED');
     for (const k of [...ROOTS, 'outputRoot']) {
         v.check(typeof c[k] === 'string' && c[k], 'RELEASE_CONFIG_PATH_REQUIRED', k);
         c[k] = path.resolve(path.dirname(file), c[k]);
@@ -91,6 +102,7 @@ function environment(c, l) {
         APOLLO_NODE_SOURCE: c.nodeSource, APOLLO_EMPTY_DATA_START: '1', APOLLO_DATA_DESCRIPTOR_URL: l.descriptor,
         APOLLO_APPCAST_URL: `https://github.com/${c.appRepository}/releases/latest/download/appcast.xml`,
         APOLLO_SPARKLE_PUBLIC_KEY: c.sparklePublicKey, APOLLO_SPARKLE_KEY_ACCOUNT: c.sparkleAccount || 'apollo-proxy', CODESIGN_IDENTITY: c.signingIdentity,
+        APOLLO_APP_RELEASE_NOTES: c.notes.app,
         NOTARY_KEYCHAIN_PROFILE: '', REQUIRE_NOTARIZATION: '0', EMBED_PROXY_ENV: '0' };
 }
 
@@ -115,14 +127,7 @@ async function actions(c, state, persist, signal, log) {
             await fs.access(c.nodeSource, sync.constants.X_OK);
             v.check(Number((await run(c.nodeSource, ['-p', 'process.versions.node.split(".")[0]'])).stdout.trim()) >= 22, 'RELEASE_ENVIRONMENT_UNSUPPORTED');
             v.check(!sync.existsSync(path.join(c.proxyRoot, 'macos-app/Sources/ApolloProxyControl/ApolloProxyControl.app')), 'RELEASE_STALE_SOURCE_BUNDLE');
-            if (!sync.existsSync(l.source)) {
-                for (const name of SOURCE) {
-                    const from = path.join(c.proxyRoot, name);
-                    if (!sync.existsSync(from) && name.endsWith('Package.resolved')) continue;
-                    await fs.mkdir(path.dirname(path.join(l.source, name)), { recursive: true });
-                    await fs.cp(from, path.join(l.source, name), { recursive: true, filter: async p => !(await fs.lstat(p)).isSymbolicLink() });
-                }
-            }
+            if (!sync.existsSync(l.source)) await copySource(c.proxyRoot, l.source);
             for (const name of SOURCE) {
                 const original = path.join(c.proxyRoot, name);
                 if (!sync.existsSync(original) && name.endsWith('Package.resolved')) continue;
@@ -264,4 +269,4 @@ async function main(argv) {
     finally { process.removeListener('SIGINT', stop); process.removeListener('SIGTERM', stop); }
 }
 if (require.main === module) main(process.argv.slice(2)).catch(e => { console.error(JSON.stringify({ code: e.code || 'RELEASE_FAILED' })); process.exitCode = 1; });
-module.exports = { SCHEMA, PHASES, configuration, inventory, locations, environment, previousChannel, runRelease, main };
+module.exports = { SCHEMA, PHASES, configuration, inventory, locations, environment, copySource, previousChannel, runRelease, main };

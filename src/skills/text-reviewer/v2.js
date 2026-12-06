@@ -5,6 +5,7 @@ const legacy = require('./result');
 const p = require('./profile');
 const WIRE = 'apollo.text-reviewer.v2';
 const MODEL_INSTRUCTIONS = '\nВерни наблюдения criticalCopy отдельно для каждого экрана. Полноту complete отмечай, только если прочитаны все переданные текстовые слои и видимые критичные сведения (действие, сумма, условия, результат). В nodeIds перечисли ID прочитанных слоёв; визуальные сведения без читаемого слоя отмечай visual_only, неполный просмотр — partial, неопределённость — unknown. evidence поясняет наблюдение. Не вычисляй маршрут ревью или решение редактора.';
+const ORIGINAL_MODEL_INSTRUCTIONS = MODEL_INSTRUCTIONS.replace('Не вычисляй маршрут ревью или решение редактора.','classicRequired содержит только установленные оригиналом содержательные основания Classic; окончательный маршрут с host gates вычислит приложение, решение редактора не устанавливай.');
 const required = ['task_type','origin','goal','action','required_copy'];
 const exact = (v,keys) => !!v && typeof v === 'object' && !Array.isArray(v) && Object.keys(v).length === keys.length && keys.every(k => Object.hasOwn(v,k));
 const text = (v,max=1000) => typeof v === 'string' && !!v.trim() && v.length <= max && !/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(v);
@@ -57,7 +58,7 @@ function evidenceValid(e) {
       !enumOf(e.outcome,['passed','corrections_required','unknown']) || !(e.unresolvedRequiredCount === null || count(e.unresolvedRequiredCount))) return false;
   const pin = e.pin;
   if (pin !== null && (!exact(pin,['fileKey','pageId','screenIds','scopeRevision','releaseId','skillVersion']) ||
-      !id(pin.fileKey) || !id(pin.pageId) || !list(pin.screenIds,12,id) || !pin.screenIds.length ||
+      !id(pin.fileKey) || !id(pin.pageId) || !Array.isArray(pin.screenIds) || !pin.screenIds.length || !pin.screenIds.every(id) ||
       !same(pin.screenIds,[...new Set(pin.screenIds)].sort()) || !sha(pin.scopeRevision) || !sha(pin.releaseId) || !text(pin.skillVersion,35))) return false;
   if (e.runState !== 'completed' && (pin !== null || e.coverage !== 'unknown' || e.freshness !== 'unknown' || e.outcome !== 'unknown' || e.unresolvedRequiredCount !== null)) return false;
   return !(e.freshness === 'current' && !pin) && !(e.outcome === 'passed' && e.unresolvedRequiredCount !== 0) &&
@@ -91,7 +92,7 @@ function validateInput(body) {
       passport.push({id:key,field,text:'Не подтверждено',hypothesis:true});
     }
     if (!legacy.validateInput({schemaVersion:p.WIRE,name:body.name,screens:body.screens,links:body.links,
-      passport,history:legacyHistory(body.history),platform:body.platform})) return false;
+      passport,history:legacyHistory(body.history),platform:body.platform},{allowUnviewedHistory:true})) return false;
   }
   if (new Set(body.passport.map(row => row.id)).size !== body.passport.length) return false;
   const nodeIds = body.screens.flatMap(s => s.texts.map(t => t.id));
@@ -106,11 +107,12 @@ function initialGates(input,profile) {
   const passport = gate(e?.readiness === 'sufficient' && required.every(k => e.fields[k] === 'grounded' && input.passport.some(row => row.field === k && !row.hypothesis)) ? [] :
     [reason('passport_unverified','Не все существенные поля паспорта подтверждены.')]);
   const native = input.links, links = e?.links || [], ids = input.scope.screenIds;
+  const usable = l => l.confirmation === 'observed' || profile.original && ['high','medium'].includes(l.confidence) && l.signal !== 'geometry';
   const reached = new Set(ids.slice(0,1));
-  for (let i=0;i<ids.length;i++) for (const l of links.filter(l => l.confirmation === 'observed')) {
+  for (let i=0;i<ids.length;i++) for (const l of links.filter(usable)) {
     if (reached.has(l.from) || reached.has(l.to)) { reached.add(l.from); reached.add(l.to); }
   }
-  const flow = gate(reached.size === ids.length && links.every(l => l.confirmation === 'observed') && native.every(l => l.from && l.to &&
+  const flow = gate(reached.size === ids.length && links.every(usable) && native.every(l => l.from && l.to &&
     links.some(x => x.from === l.from && x.to === l.to && x.signal === l.signal && x.confirmation === 'observed')) ? [] :
     [reason('transition_unverified','Существенные переходы не подтверждены нативными связями текущего флоу.')]);
   const ux = input.uxWriterEvidence, problems = [];
@@ -135,42 +137,67 @@ function initialGates(input,profile) {
   return {passport,flow,uxWriter:gate(unique),criticalTexts:{status:'unknown',reasons:[reason('critical_texts_unverified','Критичные тексты ещё не проверены.')]}};
 }
 
-function stopped(input,profile,gates) {
+function stopped(input,profile,gates,semanticQuestions = null) {
   const missing = !input.passport.length;
-  const insufficient = input.passportEvidence?.readiness === 'insufficient' && !['task_type','origin','goal'].some(field =>
+  const missingFields = profile.original ? required.filter(field => {
+    const rows=input.passport.filter(row => row.field===field && !/^Нужно заполнить(?:\s|$)/iu.test(row.text));
+    return !rows.length || !rows.some(row => row.hypothesis) && ['missing','vague'].includes(input.passportEvidence?.fields[field]);
+  }) : [];
+  const insufficient = !profile.original && input.passportEvidence?.readiness === 'insufficient' && !['task_type','origin','goal'].some(field =>
     input.passportEvidence.fields[field] === 'grounded' && input.passport.some(row => row.field === field && !row.hypothesis));
-  if (!missing && !insufficient) return null;
+  if (!missing && !insufficient && !missingFields.length && !semanticQuestions) return null;
+  const stopGates={...(gates || initialGates(input,profile))};
+  if(semanticQuestions) stopGates.passport=gate(semanticQuestions.map(q=>reason('brief_insufficient',q)));
   return {schemaVersion:WIRE,name:input.name,readiness:{status:'unknown',basis:'none'},
-    recommendation:{status:'stopped',reasons:[reason(missing ? 'passport_missing' : 'brief_insufficient',missing ? 'Нужен паспорт задачи.' : 'Нужно уточнить существенные поля паспорта.')]},
-    gates:gates || initialGates(input,profile),editorDecision:{status:'pending'},findings:[],history:null,hub:null};
+    recommendation:{status:'stopped',reasons:semanticQuestions ? semanticQuestions.map(q=>reason('brief_insufficient',q)) : missingFields.length ? missingFields.map(field=>reason('passport_field_'+field,'Нужно заполнить или уточнить: '+(require('../task-passport/profile').FIELDS.find(([id])=>id===field)?.[1] || field))) : [reason(missing ? 'passport_missing' : 'brief_insufficient',missing ? 'Нужен паспорт задачи.' : 'Нужно уточнить существенные поля паспорта.')]},
+    gates:stopGates,editorDecision:{status:'pending'},findings:[],history:null,hub:null};
 }
 
-function modelFormat(rules) {
-  const format = p.modelFormat(rules);
+function modelFormat(rules,original = false) {
+  const format = p.modelFormat(rules,original);
   format.name = 'text_reviewer_v2';
   format.schema.properties.criticalCopy = {type:'array',items:{type:'object',additionalProperties:false,
     required:['screenId','status','nodeIds','evidence'],properties:{screenId:{type:'string'},status:{type:'string',enum:['complete','partial','visual_only','unknown']},
       nodeIds:{type:'array',items:{type:'string'}},evidence:{type:'string'}}}};
   format.schema.required.push('criticalCopy');
+  if (original) {
+    format.schema.properties.expertUncertainty={type:'array',items:{type:'object',additionalProperties:false,required:['screenId','kind','requiresExpertDecision','evidence'],properties:{screenId:{type:'string'},kind:{type:'string',enum:['product','legal','financial']},requiresExpertDecision:{type:'boolean'},evidence:{type:'string'}}}};
+    format.schema.required.push('expertUncertainty','passportCheck');
+    format.schema.properties.passportCheck={type:'object',additionalProperties:false,required:['status','questions'],properties:{status:{type:'string',enum:['sufficient','insufficient']},questions:{type:'array',items:{type:'string'}}}};
+  }
   return format;
 }
 
-function modelInput(input,previous) {
+function modelInput(input,previous,original = false) {
   const result = p.modelInput(input,previous);
+  if (original) return result;
   return {...result,screens:result.screens.map(s => ({...s,texts:s.texts.map(t => ({...t,text:t.text.replace(/\s+/gu,' ').trim()}))}))};
 }
 
 async function review(raw,input,profile,options) {
-  if (!exact(raw,['screens','coverage','findings','previous','criticalCopy']) || !list(raw.criticalCopy,12,row =>
+  if (!raw || typeof raw !== 'object') throw p.error('TEXT_REVIEWER_RESPONSE_INVALID');
+  const expertUncertainty = profile.original ? raw.expertUncertainty : [];
+  if (profile.original && (!Array.isArray(expertUncertainty) || expertUncertainty.length > 60 || expertUncertainty.some(row => !exact(row,['screenId','kind','requiresExpertDecision','evidence']) || !input.screens.some(s => s.id===row.screenId) || !['product','legal','financial'].includes(row.kind) || typeof row.requiresExpertDecision !== 'boolean' || !text(row.evidence)))) throw p.error('TEXT_REVIEWER_RESPONSE_INVALID');
+  if (!exact(raw,['screens','coverage','findings','previous','criticalCopy'].concat(profile.original ? ['expertUncertainty','passportCheck','classicRequired'] : [])) || !Array.isArray(raw.criticalCopy) || !raw.criticalCopy.every(row =>
     exact(row,['screenId','status','nodeIds','evidence']) && id(row.screenId) && enumOf(row.status,['complete','partial','visual_only','unknown']) &&
     list(row.nodeIds,140,id) && text(row.evidence))) throw p.error('TEXT_REVIEWER_RESPONSE_INVALID');
-  const {criticalCopy,...analysis} = raw;
+  if(profile.original) {
+    p.validateClassic(raw.classicRequired,input.screens);
+    if(!exact(raw.passportCheck,['status','questions']) || !['sufficient','insufficient'].includes(raw.passportCheck.status) || !list(raw.passportCheck.questions,32,q=>text(q,500))) throw p.error('TEXT_REVIEWER_RESPONSE_INVALID');
+    if(raw.passportCheck.status==='insufficient') {
+      if(raw.classicRequired.required || !raw.passportCheck.questions.length || ['screens','coverage','findings','previous','criticalCopy','expertUncertainty'].some(key=>!Array.isArray(raw[key]) || raw[key].length)) throw p.error('TEXT_REVIEWER_RESPONSE_INVALID');
+      return stopped(input,profile,null,raw.passportCheck.questions);
+    }
+  }
+  const {criticalCopy,expertUncertainty:ignoredExpert,passportCheck:ignoredPassport,...analysis} = raw;
   const {verdict,history,hub,...result} = await legacy.review(analysis,{...input,history:legacyHistory(input.history)},profile,options);
   const gates = initialGates(input,profile);
-  const criticalComplete = criticalCopy.length === input.screens.length && input.screens.every(s => {
-    const rows = criticalCopy.filter(c => c.screenId === s.id), c = rows[0];
-    return rows.length === 1 && c.status === 'complete' && s.texts.length > 0 && same(c.nodeIds.slice().sort(),s.texts.map(t => t.id).sort()) &&
-      raw.screens.some(row => row.screenId === s.id && row.status === 'readable');
+  const criticalByScreen = new Map(criticalCopy.map(row => [row.screenId,row]));
+  const readable = new Set(raw.screens.filter(row => row?.status === 'readable').map(row => row.screenId));
+  const criticalComplete = criticalCopy.length === input.screens.length && criticalByScreen.size === input.screens.length && input.screens.every(s => {
+    const c = criticalByScreen.get(s.id);
+    return c?.status === 'complete' && (profile.original ? c.nodeIds.every(id => s.texts.some(t => t.id===id)) : s.texts.length > 0 && same(c.nodeIds.slice().sort(),s.texts.map(t => t.id).sort())) &&
+      readable.has(s.id);
   });
   gates.criticalTexts = gate(criticalComplete ? [] : [reason('critical_texts_unverified','Часть критичных текстов не подтверждена читаемыми слоями текущего снимка.')]);
   const significant = result.findings.filter(f => ['red','yellow'].includes(f.signal));
@@ -181,7 +208,9 @@ async function review(raw,input,profile,options) {
   const readiness = {status:designBlocker ? 'requires_design_product' : significant.some(f => f.how === 'design') ? 'mixed' :
     significant.some(f => f.how === 'question') || basis === 'none' ? 'unknown' : 'text_only',basis};
   const reasons = Object.values(gates).flatMap(g => g.reasons);
-  if (blocking) reasons.push(reason('flow_blocker','Есть блокирующий риск в сценарии или продукте.'));
+  for (const row of expertUncertainty.filter(row => row.requiresExpertDecision)) reasons.push(reason('expert_'+row.kind,row.evidence));
+  if (profile.original) for(const row of raw.classicRequired.reasons) reasons.push(reason('original_classic',row.issue));
+  if (blocking && (!profile.original || !raw.classicRequired.reasons.length)) reasons.push(reason('flow_blocker','Есть блокирующий риск в сценарии или продукте.'));
   if (basis !== 'complete' && !reasons.some(r => r.kind === 'critical_texts_unverified')) reasons.push(reason('analysis_incomplete','Часть анализа или сравнения осталась неподтверждённой.'));
   if (readiness.status === 'unknown') reasons.push(reason('readiness_unknown','Способ устранения замечаний требует уточнения.'));
   const recommendation = {status:reasons.length ? 'classic' : 'fast_track_candidate',reasons};
@@ -194,4 +223,4 @@ async function review(raw,input,profile,options) {
     history:{...history,version:2,runs:[...oldRuns,row].slice(-10)},hub:null};
 }
 
-module.exports = {WIRE,MODEL_INSTRUCTIONS,validateInput,scopeRevision,legacyHistory,evidenceValid,initialGates,stopped,modelFormat,modelInput,review};
+module.exports = {WIRE,MODEL_INSTRUCTIONS,ORIGINAL_MODEL_INSTRUCTIONS,validateInput,scopeRevision,legacyHistory,evidenceValid,initialGates,stopped,modelFormat,modelInput,review};

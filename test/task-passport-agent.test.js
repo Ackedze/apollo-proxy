@@ -23,7 +23,7 @@ test('agent request is isolated, schema-bound and cleans its temporary files aft
       assert.deepEqual(JSON.parse(fs.readFileSync(schema)),format.schema);
       assert.equal(fs.realpathSync(directory),directory);assert.equal(path.dirname(output),directory);
       assert.equal(context.workingDirectory,directory);assert.equal(context.signal,controller.signal);
-      assert.equal(context.runtimeBudgetMs,120000);assert.equal(stage,'analyzing_texts');
+      assert.equal(context.runtimeBudgetMs,10 * 60_000);assert.equal(stage,'analyzing_texts');
       return {status:'draft'};
     },
   });

@@ -33,6 +33,7 @@
   "signingIdentity": "REPLACE_WITH_ACCEPTED_40_HEX_FINGERPRINT",
   "sparklePublicKey": "REPLACE_WITH_PREVIOUS_APP_PUBLIC_KEY",
   "sparkleAccount": "apollo-proxy",
+  "notes": {"app": "Что нового:\n• Изменения этого выпуска для пользователя."},
   "previousAppReleaseId": 123456789,
   "priorChannels": {"1.4.31": "REPLACE_WITH_ACCEPTED_40_HEX_BLOB"},
   "expected": {
@@ -53,6 +54,9 @@
 существующую папку предыдущего producer с индексом и pack, без догадок по имени.
 Для неизменных данных отдельный парный выпуск не нужен: выпуск только приложения
 с прежним совместимым каналом остаётся отдельным существующим процессом.
+Непустое `notes.app` обязательно: тот же текст используется для GitHub Release
+и встроенных release notes в окне Sparkle. Проверка готового appcast сверяет
+текст с конфигом; отсутствие описания или подмена останавливают выпуск.
 
 ## Запуск и результат
 

@@ -109,7 +109,8 @@ function runClaudeProcess({ binary, codexArgs, prompt, outputPath, outputFormat 
   idleTimeoutMs = 300000, maxRuntimeMs = 900000, onProgress, analysisStage, model, skillRoot,
   environment = buildClaudeEnvironment(), signal, onEvent, onInput }) {
   if (signal?.aborted) return Promise.reject(agentError('CLI request cancelled.',499,'CLI_CANCELLED'));
-  if (!Number.isSafeInteger(maxRuntimeMs) || maxRuntimeMs<1) return Promise.reject(agentError('CLI time budget exhausted.',504,'CLI_TIME_BUDGET_EXHAUSTED'));
+  if (maxRuntimeMs!==null && (!Number.isSafeInteger(maxRuntimeMs) || maxRuntimeMs<1))
+    return Promise.reject(agentError('CLI time budget exhausted.',504,'CLI_TIME_BUDGET_EXHAUSTED'));
   const invocation = buildClaudeInvocation(codexArgs, prompt, outputPath, { model, skillRoot });
   return new Promise((resolve, reject) => {
     const child = spawn(binary, invocation.args, { cwd: invocation.cwd, env: environment,
@@ -123,9 +124,11 @@ function runClaudeProcess({ binary, codexArgs, prompt, outputPath, outputFormat 
     };
     const refreshIdle = () => {
       clearTimeout(idleTimer);
-      if (!failure) idleTimer = setTimeout(() => stop(agentError('Claude не отвечает. Повторите запрос.', 504, 'CLAUDE_IDLE_TIMEOUT')), idleTimeoutMs);
+      if (!failure && idleTimeoutMs !== null)
+        idleTimer = setTimeout(() => stop(agentError('Claude не отвечает. Повторите запрос.', 504, 'CLAUDE_IDLE_TIMEOUT')), idleTimeoutMs);
     };
-    const maxTimer = setTimeout(() => stop(agentError('Превышено время выполнения Claude.', 504, 'CLAUDE_MAX_RUNTIME_EXCEEDED')), maxRuntimeMs);
+    const maxTimer = maxRuntimeMs === null ? null
+      : setTimeout(() => stop(agentError('Превышено время выполнения Claude.', 504, 'CLAUDE_MAX_RUNTIME_EXCEEDED')), maxRuntimeMs);
     const onAbort=()=>stop(agentError('CLI request cancelled.',499,'CLI_CANCELLED'));
     refreshIdle();
     const consume = line => {

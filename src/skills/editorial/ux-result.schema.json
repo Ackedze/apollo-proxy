@@ -1,0 +1,129 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "findings",
+    "screenFindings"
+  ],
+  "properties": {
+    "findings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "nodeId",
+          "priority",
+          "category",
+          "message",
+          "replacement",
+          "sources",
+          "group"
+        ],
+        "properties": {
+          "nodeId": {
+            "type": "string"
+          },
+          "priority": {
+            "type": "string",
+            "enum": [
+              "error",
+              "warning",
+              "info"
+            ]
+          },
+          "category": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "replacement": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "sources": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "path",
+                "ruleId"
+              ],
+              "properties": {
+                "path": {
+                  "type": "string"
+                },
+                "ruleId": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "group": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "screenFindings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "priority",
+          "category",
+          "message",
+          "sources",
+          "group",
+          "scopeNodeId"
+        ],
+        "properties": {
+          "priority": {
+            "type": "string",
+            "enum": [
+              "error",
+              "warning",
+              "info"
+            ]
+          },
+          "category": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "sources": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "path",
+                "ruleId"
+              ],
+              "properties": {
+                "path": {
+                  "type": "string"
+                },
+                "ruleId": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "group": {
+            "type": "string"
+          },
+          "scopeNodeId": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  }
+}

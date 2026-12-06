@@ -31,7 +31,7 @@ function createAgentInvoker({ run = runCodexProcess, isolate = isolateAbmTools }
       if (CLI_PROVIDER === 'codex') args = await isolate(CODEX_BIN, args, buildCodexEnvironment(), directory);
       cancellation?.throwIfAborted();
       return await run(args, prompt+'\n\nSCREEN_IMAGES='+JSON.stringify(captures), output, null, 'analyzing_texts', {
-        signal:cancellation, workingDirectory:directory, runtimeBudgetMs:120000,
+        signal:cancellation, workingDirectory:directory, runtimeBudgetMs:null,
       });
     } finally { await fs.rm(directory, {recursive:true,force:true}); }
   };

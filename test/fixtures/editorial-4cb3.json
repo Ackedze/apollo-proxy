@@ -1,0 +1,525 @@
+{
+  "revision": "4cb3f68445ee9c88cb4ace39d4a59342fb4321cc",
+  "synthetic": true,
+  "passport": {
+    "request": {
+      "schemaVersion": "apollo.task-passport.v3",
+      "originalRevision": "4cb3f68445ee9c88cb4ace39d4a59342fb4321cc",
+      "collectorSha256": "b1937a22167a1545cc2dc29c32865b587ca60de72a55d35494793cb449e1b17d",
+      "brief": "Это доработка оплаты счёта поставщика: увеличить долю оплаченных счетов. Клиент приходит из уведомления и должен увидеть комиссию до оплаты.",
+      "capture": {
+        "page": "Платежи",
+        "section": {
+          "id": "10:1",
+          "name": "На проверку"
+        },
+        "source": "selection",
+        "flowIds": [
+          "10:1"
+        ],
+        "screens": [
+          {
+            "id": "11:1",
+            "name": "Оплата",
+            "x": 0,
+            "y": 0,
+            "w": 800,
+            "h": 600,
+            "screenEvidence": {
+              "source": "figma-structure",
+              "confidence": "high",
+              "signals": [
+                "frame",
+                "viewport-dimensions"
+              ]
+            },
+            "stepper": null,
+            "texts": [
+              {
+                "t": "Комиссия 0,5%",
+                "size": 16,
+                "layer": "Условие",
+                "x": 20,
+                "y": 100
+              }
+            ],
+            "buttons": [
+              {
+                "text": "Оплатить счёт",
+                "layer": "Button"
+              }
+            ]
+          },
+          {
+            "id": "11:2",
+            "name": "Результат",
+            "x": 900,
+            "y": 0,
+            "w": 800,
+            "h": 600,
+            "screenEvidence": {
+              "source": "figma-structure",
+              "confidence": "high",
+              "signals": [
+                "frame",
+                "viewport-dimensions"
+              ]
+            },
+            "stepper": null,
+            "texts": [
+              {
+                "t": "Платёж отправлен",
+                "size": 16,
+                "layer": "Результат",
+                "x": 20,
+                "y": 100
+              }
+            ],
+            "buttons": []
+          }
+        ],
+        "edges": [
+          {
+            "from": "11:1",
+            "to": "11:2",
+            "via": "Оплатить счёт",
+            "source": "prototype",
+            "status": "confirmed"
+          },
+          {
+            "from": "11:2",
+            "to": null,
+            "via": "Открыть документ",
+            "source": "prototype",
+            "status": "unknown",
+            "reason": "prototype-target-missing"
+          },
+          {
+            "from": "11:1",
+            "to": "99:9",
+            "via": null,
+            "source": "prototype",
+            "status": "unknown",
+            "reason": "target-not-collected-or-not-a-screen"
+          }
+        ],
+        "notes": [],
+        "links": {
+          "confirmed": 1,
+          "hypothesis": 0,
+          "unknown": 2
+        },
+        "screensWithoutOutgoing": [
+          {
+            "id": "11:2",
+            "name": "Результат"
+          }
+        ]
+      },
+      "images": [
+        {
+          "screenId": "11:1",
+          "status": "available",
+          "image": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jX1sAAAAASUVORK5CYII=",
+          "reason": null
+        },
+        {
+          "screenId": "11:2",
+          "status": "available",
+          "image": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jX1sAAAAASUVORK5CYII=",
+          "reason": null
+        }
+      ]
+    },
+    "modelReply": {
+      "status": "draft",
+      "passport": {
+        "flowIds": [
+          "10:1"
+        ],
+        "title": "Паспорт задачи",
+        "subtitle": "Платежи / На проверку",
+        "status": "Черновик: дизайнер дополняет и подтверждает. Контекст требует подтверждения; использовать для fast-track-решения нельзя до уточнения",
+        "sections": [
+          {
+            "name": "Паспорт",
+            "rows": [
+              {
+                "label": "Флоу",
+                "source": "layout",
+                "value": "Платежи / На проверку"
+              },
+              {
+                "label": "Платформа",
+                "source": "layout",
+                "value": "АБ (веб)"
+              },
+              {
+                "label": "Статус",
+                "source": "none",
+                "value": "Черновик: дизайнер дополняет и подтверждает"
+              }
+            ]
+          },
+          {
+            "name": "Контекст",
+            "rows": [
+              {
+                "label": "Тип задачи",
+                "source": "brief",
+                "value": "Доработка оплаты счёта поставщика"
+              },
+              {
+                "label": "Откуда приходит пользователь",
+                "source": "brief",
+                "value": "Из уведомления"
+              },
+              {
+                "label": "Другие решения",
+                "source": "none",
+                "value": "Не указано"
+              }
+            ]
+          },
+          {
+            "name": "Задача",
+            "rows": [
+              {
+                "label": "Цель бизнеса",
+                "source": "brief",
+                "value": "Увеличить долю оплаченных счетов"
+              },
+              {
+                "label": "Джоба пользователя",
+                "source": "hypothesis",
+                "value": "Когда нужно рассчитаться с поставщиком, я хочу оплатить счёт, чтобы получить товар."
+              },
+              {
+                "label": "Как работает фича",
+                "source": "hypothesis",
+                "value": "Клиент проверяет счёт и комиссию, затем отправляет оплату."
+              }
+            ]
+          },
+          {
+            "name": "Флоу",
+            "rows": [
+              {
+                "label": "Точка входа",
+                "source": "layout",
+                "value": "Экран «Оплата»"
+              },
+              {
+                "label": "Целевое действие",
+                "source": "brief",
+                "value": "Оплатить счёт поставщика"
+              },
+              {
+                "label": "Сценарий по экранам",
+                "source": "layout",
+                "value": "Клиент открывает оплату из уведомления, читает комиссию и оплачивает счёт. Прототип ведёт на подтверждение результата. Куда ведёт документ после результата, неизвестно; это нужно уточнить."
+              },
+              {
+                "label": "Корнер-кейсы",
+                "source": "layout",
+                "value": "Во флоу не учтены корнер-кейсы: нет экранов ошибки, пустого состояния или загрузки"
+              }
+            ]
+          },
+          {
+            "name": "Для редактора",
+            "rows": [
+              {
+                "label": "Что тексты обязаны донести",
+                "source": "layout",
+                "value": "Комиссия 0,5% — экран «Оплата»"
+              },
+              {
+                "label": "Чувствительные места",
+                "source": "layout",
+                "value": "На экране «Оплата» отправляются деньги."
+              },
+              {
+                "label": "Подстановки",
+                "source": "layout",
+                "value": "Не обнаружены в переданных текстах."
+              },
+              {
+                "label": "Новые названия",
+                "source": "none",
+                "value": "Не указано"
+              },
+              {
+                "label": "Не входит в эту итерацию",
+                "source": "none",
+                "value": "Не указано"
+              }
+            ]
+          },
+          {
+            "name": "Для оценки задачи",
+            "rows": [
+              {
+                "label": "Факты для решения fast-track или нет",
+                "source": "none",
+                "value": "Один переход подтверждён прототипом, две цели не прочитаны. По скриншотам получены изображения обоих экранов; клиент должен подтвердить контекст."
+              }
+            ]
+          },
+          {
+            "name": "Вопросы дизайнеру",
+            "rows": [
+              {
+                "label": "Что уточнить",
+                "source": "none",
+                "value": "Куда ведут две неразрешённые цели прототипа?"
+              }
+            ]
+          }
+        ]
+      },
+      "questions": [
+        "Куда ведут две неразрешённые цели прототипа?"
+      ],
+      "links": [
+        {
+          "edgeIndex": 0,
+          "from": "11:1",
+          "to": "11:2",
+          "source": "prototype",
+          "status": "confirmed",
+          "confidence": "high",
+          "reason": "Явная связь прототипа",
+          "question": null
+        },
+        {
+          "edgeIndex": 1,
+          "from": "11:2",
+          "to": null,
+          "source": "prototype",
+          "status": "unknown",
+          "confidence": "unknown",
+          "reason": "prototype-target-missing",
+          "question": "Какой экран является целью?"
+        },
+        {
+          "edgeIndex": 2,
+          "from": "11:1",
+          "to": "99:9",
+          "source": "prototype",
+          "status": "unknown",
+          "confidence": "unknown",
+          "reason": "target-not-collected-or-not-a-screen",
+          "question": "Какой экран является целью?"
+        }
+      ]
+    }
+  },
+  "reviewer": {
+    "request": {
+      "schemaVersion": "apollo.text-reviewer.v3",
+      "originalRevision": "4cb3f68445ee9c88cb4ace39d4a59342fb4321cc",
+      "collectorSha256": "31e75f525fb804fe800a83822447cd0a43a7b2e549929b191089a3009cb5e39a",
+      "capture": {
+        "page": "Платежи",
+        "section": {
+          "id": "10:1",
+          "name": "На проверку"
+        },
+        "source": "selection",
+        "flowIds": [
+          "10:1"
+        ],
+        "screens": [
+          {
+            "id": "11:1",
+            "name": "Оплата",
+            "x": 0,
+            "y": 0,
+            "w": 800,
+            "h": 600,
+            "screenEvidence": {
+              "source": "figma-structure",
+              "confidence": "high",
+              "signals": [
+                "frame",
+                "viewport-dimensions"
+              ]
+            },
+            "stepper": null,
+            "texts": [
+              {
+                "t": "Комиссия 0,5%",
+                "size": 16,
+                "layer": "Условие",
+                "x": 20,
+                "y": 100
+              }
+            ],
+            "buttons": [
+              "Оплатить счёт"
+            ],
+            "textLayers": 1,
+            "coverageLimits": []
+          },
+          {
+            "id": "11:2",
+            "name": "Результат",
+            "x": 900,
+            "y": 0,
+            "w": 800,
+            "h": 600,
+            "screenEvidence": {
+              "source": "figma-structure",
+              "confidence": "high",
+              "signals": [
+                "frame",
+                "viewport-dimensions"
+              ]
+            },
+            "stepper": null,
+            "texts": [
+              {
+                "t": "Платёж отправлен",
+                "size": 16,
+                "layer": "Результат",
+                "x": 20,
+                "y": 100
+              }
+            ],
+            "buttons": [],
+            "textLayers": 1,
+            "coverageLimits": []
+          }
+        ],
+        "edges": [
+          {
+            "from": "11:1",
+            "to": "11:2",
+            "via": "Оплатить счёт",
+            "source": "prototype",
+            "status": "confirmed"
+          },
+          {
+            "from": "11:2",
+            "to": null,
+            "via": "Открыть документ",
+            "source": "prototype",
+            "status": "unknown",
+            "reason": "prototype-target-missing"
+          },
+          {
+            "from": "11:1",
+            "to": "99:9",
+            "via": null,
+            "source": "prototype",
+            "status": "unknown",
+            "reason": "target-not-collected-or-not-a-screen"
+          }
+        ],
+        "notes": [],
+        "links": {
+          "confirmed": 1,
+          "hypothesis": 0,
+          "unknown": 2
+        },
+        "screensWithoutOutgoing": [
+          {
+            "id": "11:2",
+            "name": "Результат"
+          }
+        ],
+        "orderMethod": "mixed-or-ambiguous",
+        "passport": {
+          "id": "12:1",
+          "name": "Паспорт задачи",
+          "texts": [
+            "Цель: оплатить счёт поставщика",
+            "Тексты обязаны донести: Комиссия 0,5%"
+          ],
+          "missing": 0
+        },
+        "passportCandidates": [
+          {
+            "id": "12:1",
+            "name": "Паспорт задачи"
+          }
+        ],
+        "passportAmbiguous": false,
+        "passportQuestion": null,
+        "previous": null
+      },
+      "images": [
+        {
+          "screenId": "11:1",
+          "status": "available",
+          "image": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jX1sAAAAASUVORK5CYII=",
+          "reason": null
+        },
+        {
+          "screenId": "11:2",
+          "status": "available",
+          "image": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jX1sAAAAASUVORK5CYII=",
+          "reason": null
+        }
+      ],
+      "uxWriterStatus": "unknown"
+    },
+    "modelReply": {
+      "screenIds": [
+        "11:1",
+        "11:2"
+      ],
+      "flowName": "Оплата счёта",
+      "date": "2026-12-04",
+      "run": 1,
+      "verdict": "fast-track",
+      "reason": "Условие оплаты прочитано до отправки платежа; неизвестный переход документа не требуется для проверки комиссии. Редактор принимает решение.",
+      "textOnlyReadiness": "text-only",
+      "coverage": {
+        "reviewed": 2,
+        "total": 2,
+        "label": "complete",
+        "limitations": []
+      },
+      "requirements": [
+        {
+          "requirement": "Комиссия 0,5% до отправки платежа",
+          "status": "выполнено",
+          "screenId": "11:1",
+          "screenName": "Оплата",
+          "evidence": "Комиссия 0,5% видна на экране оплаты."
+        }
+      ],
+      "screens": [
+        {
+          "id": "11:1",
+          "name": "Оплата",
+          "status": "checked-clean",
+          "recs": []
+        },
+        {
+          "id": "11:2",
+          "name": "Результат",
+          "status": "checked-clean",
+          "recs": []
+        }
+      ],
+      "flowRecs": [],
+      "toFastTrack": [],
+      "sinceLast": null,
+      "agentStats": {
+        "given": 0,
+        "asRecommended": 0,
+        "ownWay": 0,
+        "notFixed": 0
+      },
+      "history": [],
+      "state": {}
+    }
+  },
+  "notes": [
+    "No paid models or real Figma. Synthetic original collector-shaped inputs; native execution remains separate.",
+    "Connector-only explicit-links remains raw viewing order, not proof of a user transition. Editorial clarification: https://github.com/nkichigin/figma-skills/pull/2#issuecomment-7409642557; a substantial transition stays limited, other fast-track conditions remain independent."
+  ]
+}

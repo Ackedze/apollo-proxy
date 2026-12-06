@@ -40,6 +40,28 @@ test('validates evidence and recognised brief fields and preserves a useful part
   assert.ok(JSON.stringify(withoutModelLinks).includes('Сумма → Готово (прототип)'));
 });
 
+test('legacy Passport accepts larger snapshots and keeps late screen facts and links', () => {
+  const body = structuredClone(input);
+  body.snapshot.screens = Array.from({length:1001},(_,i) => ({
+    id:'s'+(i+1),name:'Экран '+(i+1),box:[i*400,0,400,800],texts:[],buttons:[],components:[],
+  }));
+  const link = {from:'s1000',to:'s1001',signal:'prototype'};
+  body.snapshot.links = [link];
+  body.snapshot.screens.at(-1).texts = ['Комиссия 3 ₽'];
+  assert.equal(validateInput(body),true);
+  const result = validateResult({...model,items:[{...model.items[1],screenId:'s1001'}],links:[link]},body);
+  const output = JSON.stringify(result);
+  assert.ok(output.includes('Экран 1000 → Экран 1001 (прототип)'));
+  assert.ok(output.includes('Комиссия 3 ₽'));
+  for (const badId of ['s0','s025','other']) {
+    const invalid = structuredClone(body);
+    invalid.snapshot.screens[25].id = badId;
+    assert.equal(validateInput(invalid),false);
+  }
+  body.snapshot.links[0].to = 's1002';
+  assert.equal(validateInput(body),false);
+});
+
 test('a draft can use the layout alone or a short brief without inventing business context', () => {
   const empty = Object.assign({},input,{brief:''});
   assert.equal(validateInput(empty),true);
@@ -64,6 +86,11 @@ test('a draft can use the layout alone or a short brief without inventing busine
 
 test('HTTP waits for native approval, isolates the draft by key and cancels without sending data', async t => {
   const approval = createApproval(controlKey,2000), app = express();
+  const wait = approval.wait;
+  t.mock.method(approval,'wait',function(review,signal,timeout) {
+    assert.equal(timeout,5 * 60_000);
+    return wait.call(this,review,signal,timeout);
+  });
   let calls = 0, busy = false;
   app.use(express.json());
   app.post('/ux-writer/openrouter/approval',approval.respond);
@@ -73,6 +100,7 @@ test('HTTP waits for native approval, isolates the draft by key and cancels with
     async invoke(options) {
       calls++;
       assert.equal(options.key,'approved-key');
+      assert.equal(options.timeout,10 * 60_000);
       assert.equal(options.format.name,'task_passport_v1');
       assert.ok(options.prompt.includes('Комиссия 3 ₽'));
       assert.equal(Object.hasOwn(options,'maxTokens'),false);
@@ -157,11 +185,11 @@ test('passport can wait behind another approval and cancel without consuming or 
   assert.equal(done.status,'completed');assert.equal(calls,1);assert.equal(busy,false);
 });
 
-async function agentFixture(t, agent) {
+async function agentFixture(t, agent, {body=input,loadSkill}={}) {
   const app = express();
   let busy = false, openRouterFailures = 0;
   app.use(express.json());
-  mount(app,{approval:null,agent,
+  mount(app,{approval:null,agent,...(loadSkill?{loadSkill}:{}),
     invoke:() => assert.fail('An agent run must not call OpenRouter'),
     onFailure:() => { openRouterFailures++; },
     enter() { if (busy) return null; busy = true; return () => { busy = false; }; },
@@ -172,7 +200,7 @@ async function agentFixture(t, agent) {
   const route = 'http://127.0.0.1:'+server.address().port+'/skills/task-passport/runs';
   const headers = {'Content-Type':'application/json',[KEY]:runKey,Origin:'null'};
   return {
-    start:() => fetch(route,{method:'POST',headers,body:JSON.stringify(input)}),
+    start:() => fetch(route,{method:'POST',headers,body:JSON.stringify(body)}),
     read:id => fetch(route+'/'+id,{headers}).then(r => r.json()),
     cancel:id => fetch(route+'/'+id+'/cancel',{method:'POST',headers}),
     get busy() { return busy; }, get openRouterFailures() { return openRouterFailures; },
@@ -199,13 +227,13 @@ for (const provider of ['codex','claude']) {
     const first = await response.json();assert.equal(first.status,'analyzing');assert.equal(first.provider,provider);
     assert.equal(calls,1);assert.equal((await f.start()).status,429);
     complete(model);
-    const result = await f.read(first.id);assert.equal(result.status,'completed');assert.equal(result.result.status,'draft');
+    const result = await f.read(first.id);assert.equal(result.status,'completed');assert.equal(result.result.status,'draft');assert.equal(result.editorialDiagnostics.status,'completed');assert.equal(result.editorialDiagnostics.outcome,'draft');assert.equal(result.editorialDiagnostics.provider,provider);assert(result.editorialDiagnostics.steps.some(s=>s.phase==='validation'&&s.status==='completed'));assert(!Object.hasOwn(result,'editorialCheck'));
     assert.equal(f.busy,false);assert.equal(f.openRouterFailures,0);
     response = await f.start();const cancelled = await response.json();
     assert.equal((await f.cancel(cancelled.id)).status,200);assert.equal(signal.aborted,true);
-    assert.equal((await f.read(cancelled.id)).status,'cancelled');assert.equal(f.busy,false);
+    const stopped=await f.read(cancelled.id);assert.equal(stopped.status,'cancelled');assert.equal(stopped.editorialDiagnostics.status,'cancelled');assert(stopped.editorialDiagnostics.steps.some(s=>s.phase==='provider'&&s.status==='cancelled'));assert.equal(f.busy,false);
     mode = 'auth';response = await f.start();const failed = await response.json();
-    const auth = await f.read(failed.id);assert.equal(auth.status,'failed');
+    const auth = await f.read(failed.id);assert.equal(auth.status,'failed');assert.equal(auth.editorialDiagnostics.status,'failed');assert.equal(auth.editorialDiagnostics.failure.code,auth.error);assert.equal(auth.editorialDiagnostics.phase,'provider');
     assert.equal(auth.error,provider === 'codex' ? 'CODEX_AUTH_REQUIRED' : 'CLAUDE_AUTH_REQUIRED');
     assert.equal(f.openRouterFailures,0);assert.equal(f.busy,false);
     mode = 'invalid';response = await f.start();const invalid = await response.json();
@@ -218,4 +246,14 @@ test('missing agent with OpenRouter OFF reports the agent failure without requir
   assert.equal(response.status,503);
   assert.equal((await response.json()).error,'TASK_PASSPORT_AGENT_UNAVAILABLE');
   assert.equal(f.busy,false);
+});
+
+
+test('ordinary Passport v2 semantic context stop keeps completed status and exports only its safe code',async t=>{
+ const body={...structuredClone(input),schemaVersion:require('../src/skills/task-passport').WIRE_V2,brief:'Цель проекта увеличить долю клиентов, которые успешно завершают оплату счёта после перехода к подтверждению платежа.'};let calls=0;
+ const f=await agentFixture(t,{provider:'codex',model:'selected-model',invoke:async()=>{calls++;return {status:'brief_insufficient',items:[],links:[],questions:['СЕКРЕТНЫЙ-ВОПРОС'],fields:Object.fromEntries(['task_type','origin','goal','action','required_copy'].map(k=>[k,'missing']))};}},{body,loadSkill:()=>null});
+ const response=await f.start();assert.equal(response.status,202);const start=await response.json();let done;
+ for(let n=0;n<40;n++){done=await f.read(start.id);if(done.status==='completed'||done.status==='failed')break;await new Promise(ok=>setTimeout(ok,2));}
+ assert.equal(done.status,'completed',JSON.stringify(done));assert.equal(done.result.status,'brief_insufficient');assert.equal(done.editorialDiagnostics.phase,'context_gate');assert.equal(done.editorialDiagnostics.outcome,'brief_insufficient');assert.deepEqual(done.editorialDiagnostics.reasonCodes,['TASK_PASSPORT_BRIEF_INSUFFICIENT']);assert.equal(calls,1);assert(!JSON.stringify(done.editorialDiagnostics).includes('СЕКРЕТНЫЙ'));assert.equal(done.editorialDiagnostics.model,'selected-model');
+ if(process.env.APOLLO_DIAGNOSTIC_FIXTURES==='1')t.diagnostic('EDITORIAL_RUN_DTO '+JSON.stringify({name:'passport-context-stop',status:done.status,editorialDiagnostics:done.editorialDiagnostics}));
 });

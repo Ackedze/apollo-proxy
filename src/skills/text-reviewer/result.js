@@ -2,7 +2,7 @@
 
 const { createHash } = require('node:crypto');
 const p = require('./profile');
-const MAX_SCREENS = 12, MAX_FINDINGS = 60, MAX_IMAGE_BYTES = 8 * 1024 * 1024;
+const MAX_FINDINGS = 60, MAX_IMAGE_BYTES = 8 * 1024 * 1024;
 const required = ['task_type','origin','goal','action','required_copy'];
 const fields = [...required,'entry','scenario','job','sensitivity','states','mechanics','out_of_scope','substitutions'];
 const id = value => typeof value === 'string' && /^[A-Za-z0-9:;_-]{1,160}$/.test(value);
@@ -18,10 +18,10 @@ const verdicts = ['fast-track','classic','incomplete'];
 const transitions = ['as-recommended','own-way','repeat','dropped','unverified'];
 const count = number => Number.isSafeInteger(number) && number >= 0;
 
-function validHistory(value, screens) {
+function validHistory(value, screens, allowUnviewed = false) {
   return value === null || (exact(value,['version','run','open','runs','stats']) && value.version === 1 && count(value.run) && value.run > 0 &&
     list(value.open,MAX_FINDINGS,f => exact(f,['id','screenId','nodeId','ruleId','issue','variant','firstRun','repeat']) &&
-      findingId(f.id) && screens.has(f.screenId) && nullable(f.nodeId,id) && string(f.ruleId,80) && string(f.issue,1000) &&
+      findingId(f.id) && (screens.has(f.screenId) || allowUnviewed && id(f.screenId)) && nullable(f.nodeId,id) && string(f.ruleId,80) && string(f.issue,1000) &&
       nullable(f.variant,v => string(v,1200)) && count(f.firstRun) && f.firstRun > 0 && f.firstRun <= value.run && typeof f.repeat === 'boolean') &&
     new Set(value.open.map(f => f.id)).size === value.open.length &&
     list(value.runs,10,r => exact(r,['run','date','verdict','model','version']) && count(r.run) && string(r.date,32) && verdicts.includes(r.verdict) && string(r.model,140) && string(r.version,35)) &&
@@ -40,13 +40,13 @@ function imageSize(value) {
   return width > 0 && height > 0 && width <= 1600 && height <= 1600 ? bytes.length : 0;
 }
 
-function validateInput(body) {
+function validateInput(body, {allowUnviewedHistory = false} = {}) {
   if (!exact(body,['schemaVersion','name','screens','links','passport','history','platform']) || body.schemaVersion !== p.WIRE ||
       !string(body.name,240) || !['ab','abm'].includes(body.platform) || !list(body.passport,75,item =>
         exact(item,['id','field','text','hypothesis']) && id(item.id) && fields.includes(item.field) && string(item.text,1200) && typeof item.hypothesis === 'boolean' && !/^Нужно заполнить(\s|$)/iu.test(item.text)) ||
       new Set(body.passport.map(item => item.id)).size !== body.passport.length || !required.every(field => body.passport.some(item => item.field === field))) return false;
   let bytes = 0, chars = 0;
-  if (!list(body.screens,MAX_SCREENS,screen => {
+  if (!Array.isArray(body.screens) || !body.screens.length || !body.screens.every(screen => {
     if (!exact(screen,['id','name','texts','image']) || !id(screen.id) || !string(screen.name,240) ||
         !list(screen.texts,140,t => exact(t,['id','text','role']) && id(t.id) && string(t.text,1200) &&
           ['button','title','description','label','placeholder','error',''].includes(t.role))) return false;
@@ -54,19 +54,20 @@ function validateInput(body) {
     if (!size || new Set(screen.texts.map(t => t.id)).size !== screen.texts.length) return false;
     bytes += size;
     chars += screen.texts.reduce((sum,t) => sum + t.text.length,0);
-    return true;
-  }) || !body.screens.length || bytes > MAX_IMAGE_BYTES || chars > 36_000) return false;
+    return bytes <= MAX_IMAGE_BYTES && chars <= 36_000;
+  })) return false;
   const screens = new Set(body.screens.map(screen => screen.id));
-  return screens.size === body.screens.length && validHistory(body.history,screens) && list(body.links,160,link =>
+  return screens.size === body.screens.length && validHistory(body.history,screens,allowUnviewedHistory) && list(body.links,160,link =>
     exact(link,['from','to','signal']) && link.from !== link.to && ['prototype','connector'].includes(link.signal) &&
     (screens.has(link.from) && screens.has(link.to) || link.signal === 'connector' &&
       (link.from === null && screens.has(link.to) || link.to === null && screens.has(link.from))));
 }
 
 async function review(raw, input, skill, {model, date, cleanVariants}) {
-  if (!exact(raw,['screens','coverage','findings','previous']) || !list(raw.screens,MAX_SCREENS,()=>true) ||
+  if (!exact(raw,['screens','coverage','findings','previous'].concat(skill.original ? ['classicRequired'] : [])) || !Array.isArray(raw.screens) ||
       !list(raw.coverage,75,()=>true) || !list(raw.findings,MAX_FINDINGS,()=>true) || !list(raw.previous,MAX_FINDINGS,()=>true)) throw p.error('TEXT_REVIEWER_RESPONSE_INVALID');
   const screens = new Map(input.screens.map(s => [s.id,s]));
+  if(skill.original) p.validateClassic(raw.classicRequired,input.screens);
   const requirements = new Map(input.passport.filter(f => f.field === 'required_copy').map(f => [f.id,f]));
   const old = new Map((input.history?.open || []).map(f => [f.id,f]));
   const accepted = new Map(), status = new Map(), coverageMap = new Map(), issues = new Set();
@@ -98,7 +99,7 @@ async function review(raw, input, skill, {model, date, cleanVariants}) {
         !nullable(f.nodeId,id) || !nullable(f.previousId,findingId) ||
         (f.how === 'text' ? !string(f.variant,1200) : f.variant !== null) ||
         (f.signal === 'green' ? f.how !== 'none' : f.signal === 'info' ? f.how !== 'question' : !['text','design','question'].includes(f.how)) ||
-        (f.how === 'question' && f.signal !== 'info' && !['coverage.conflict','intent.promise'].includes(f.ruleId))) {
+        (f.how === 'question' && f.signal !== 'info' && !skill.original && !['coverage.conflict','intent.promise'].includes(f.ruleId))) {
       gap('Часть замечаний не прошла проверку.'); continue;
     }
     const screen = screens.get(f.screenId), node = f.nodeId === null ? null : screen.texts.find(t => t.id === f.nodeId);
@@ -116,7 +117,7 @@ async function review(raw, input, skill, {model, date, cleanVariants}) {
     if (!accepted.has(finding.id) && (f.signal !== 'green' || Array.from(accepted.values()).filter(row => row.signal === 'green').length < 2)) accepted.set(finding.id,finding);
   }
   const findings = Array.from(accepted.values());
-  for (const row of coverage) if (['late','missing'].includes(row.status) && !findings.some(f => f.requirementId === row.requirementId && f.ruleId === 'coverage.timing')) {
+  for (const row of coverage) if (['late','missing'].includes(row.status) && !findings.some(f => f.requirementId === row.requirementId && (skill.original || f.ruleId === 'coverage.timing'))) {
     gap('Для части требований не получены рекомендации.');
   }
   if (findings.some(f => f.variant)) {
@@ -132,6 +133,7 @@ async function review(raw, input, skill, {model, date, cleanVariants}) {
   const stats = {...(input.history?.stats || {given:0,asRecommended:0,ownWay:0,dropped:0})};
   const countable = f => ['red','yellow'].includes(f.signal);
   for (const previous of old.values()) {
+    if (!screens.has(previous.screenId)) { continuing.push(previous); continue; }
     const entry = compared.get(previous.id), current = accepted.get(previous.id);
     const text = screens.get(previous.screenId)?.texts.find(t => t.id === previous.nodeId)?.text;
     let next = 'unverified';
@@ -153,23 +155,29 @@ async function review(raw, input, skill, {model, date, cleanVariants}) {
   if (open.length + remaining.length > MAX_FINDINGS) throw p.error('TEXT_REVIEWER_HISTORY_LIMIT');
   const nonText = findings.filter(f => countable(f) && f.how !== 'text');
   const blockers = nonText.filter(f => f.signal === 'red');
+  if(skill.original) {
+    for(const row of raw.classicRequired.reasons) if(!blockers.some(b=>b.screenId===row.screenId && b.issue===row.issue)) blockers.push(row);
+  } else {
   blockers.push(...findings.filter(f => countable(f) && ['coverage.conflict','intent.promise'].includes(f.ruleId) && !blockers.includes(f)));
   const yellow = nonText.filter(f => f.signal === 'yellow');
   if (yellow.length >= 3) for (const f of yellow) {
     if (yellow.length - blockers.filter(blocker => yellow.includes(blocker)).length < 3) break;
     if (!blockers.includes(f)) blockers.push(f);
   }
-  const verdict = blockers.length ? 'classic' : issues.size || changes.some(row => row.status === 'unverified') ? 'incomplete' : 'fast-track';
+  }
+  const legacyOriginal = skill.original && input.schemaVersion===p.WIRE;
+  if(legacyOriginal) gap('Клиент v1 не передаёт авторитетные v2-доказательства флоу, UX Writer и критичных текстов. Рекомендация ограничена классическим процессом; решение редактора не подтверждено.');
+  const verdict = blockers.length || legacyOriginal ? 'classic' : issues.size || changes.some(row => row.status === 'unverified') ? 'incomplete' : 'fast-track';
   const counts = {red:findings.filter(f => f.signal === 'red').length,yellow:findings.filter(f => f.signal === 'yellow').length,nonText:nonText.length};
   const version = skill.version;
   const runs = [...(input.history?.runs || []),{run,date,verdict,model,version}].slice(-10);
   const history = {version:1,run,open:[...open,...remaining],runs,stats};
   const toFastTrack = blockers.slice(0,5).map(f => ({screenId:f.screenId,issue:f.issue}));
   const comparison = input.history ? {newCount,changes,counts:Object.fromEntries(transitions.map(s => [s,changes.filter(f => f.status === s).length]))} : null;
-  const hub = verdict === 'incomplete' ? null : `#text-review verdict=${verdict} run=${run} screens=${screens.size} red=${counts.red} yellow=${counts.yellow} non_text=${counts.nonText}`;
+  const hub = verdict === 'incomplete' || legacyOriginal ? null : `#text-review verdict=${verdict} run=${run} screens=${screens.size} red=${counts.red} yellow=${counts.yellow} non_text=${counts.nonText}`;
   return {schemaVersion:p.WIRE, name:input.name, verdict, run, date, version, model, releaseId:skill.releaseId,
     inputHash:hash([input,skill.releaseId,model]), screens:input.screens.map(({id,name}) => ({id,name})),
     coverage, findings, toFastTrack, counts, comparison, history, gaps:Array.from(issues), hub};
 }
 
-module.exports = { MAX_SCREENS, MAX_FINDINGS, MAX_IMAGE_BYTES, validateInput, review };
+module.exports = { MAX_FINDINGS, MAX_IMAGE_BYTES, validateInput, review };

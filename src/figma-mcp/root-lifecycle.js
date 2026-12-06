@@ -83,11 +83,18 @@ function transportError(value,layer){
  const diagnostic=JSON.stringify({layer,kind,rpcCode:typeof value?.code==='number'?value.code:null,errorTypes:[...new Set(text.match(/\b(?:TypeError|ReferenceError|RangeError|SyntaxError|InternalError|TimeoutError)\b/g)||[])],messageBytes:Buffer.byteLength(text)});
  return Object.assign(Error(code),{code,diagnostic});
 }
+function matchesStringArgument(s,v){
+ if(!s||typeof s!=='object'||Array.isArray(s)||typeof v!=='string'||s.type!==undefined&&s.type!=='string'||s.type===undefined&&!Array.isArray(s.anyOf))return false;
+ if(Object.keys(s).some(k=>!['type','anyOf','minLength','maxLength','pattern','enum','format','description','title'].includes(k)))return false;
+ if(['minLength','maxLength'].some(k=>s[k]!==undefined&&(!Number.isSafeInteger(s[k])||s[k]<0))||s.pattern!==undefined&&typeof s.pattern!=='string'||s.enum!==undefined&&!Array.isArray(s.enum))return false;
+ try{
+  if(s.minLength!==undefined&&v.length<s.minLength||s.maxLength!==undefined&&v.length>s.maxLength||s.pattern!==undefined&&!new RegExp(s.pattern).test(v)||s.enum!==undefined&&!s.enum.includes(v)||s.format!==undefined&&!(s.format==='uuid'&&UUID.test(v)))return false;
+  return s.anyOf===undefined||Array.isArray(s.anyOf)&&s.anyOf.some(branch=>matchesStringArgument(branch,v));
+ }catch{return false;}
+}
 function validateArguments(schema,args){
  if(schema?.type!=='object'||schema.additionalProperties!==false||!Array.isArray(schema.required)||schema.required.some(k=>!Object.hasOwn(args,k)))fail('LANDING_ROOT_MCP_SCHEMA_CHANGED');
- for(const [k,v] of Object.entries(args)){
-  const s=schema.properties?.[k];if(s?.type!=='string'||typeof v!=='string'||s.minLength&&v.length<s.minLength||s.maxLength&&v.length>s.maxLength||s.pattern&&!new RegExp(s.pattern).test(v)||s.enum&&!s.enum.includes(v)||s.format&&!(s.format==='uuid'&&UUID.test(v)))fail('LANDING_ROOT_MCP_SCHEMA_CHANGED');
- }
+ for(const [k,v] of Object.entries(args))if(!matchesStringArgument(schema.properties?.[k],v))fail('LANDING_ROOT_MCP_SCHEMA_CHANGED');
 }
 function client({binary,args,environment,cwd,signal,timeoutMs,spawnProcess,onProcess}){
  if(signal?.aborted)fail('AGENT_CANCELLED');
@@ -111,7 +118,15 @@ function client({binary,args,environment,cwd,signal,timeoutMs,spawnProcess,onPro
  child.once('close',code=>{closed=true;clearTimeout(timer);clearTimeout(forceTimer);clearTimeout(closeTimer);signal?.removeEventListener('abort',cancel);for(const p of pending.values())p.reject(Object.assign(Error('LANDING_ROOT_MCP_CLOSED'),{code:failure||'LANDING_ROOT_MCP_CLOSED'}));pending.clear();resolveClose({code,failure});});
  signal?.addEventListener('abort',cancel,{once:true});if(signal?.aborted)cancel();
  try{onProcess?.(child.pid);}catch(e){stop(e.code||'LANDING_ROOT_PROCESS_RECORD_FAILED');}
- return {rpc(method,params){if(failure||closed)fail(failure||'LANDING_ROOT_MCP_CLOSED');const id=++seq;return new Promise((resolve,reject)=>{pending.set(id,{resolve,reject});send({id,method,params});});},initialized(){send({method:'initialized',params:{}});},async close(){if(!closed){child.stdin.end();closeTimer=setTimeout(()=>stop('LANDING_ROOT_MCP_CLOSE_TIMEOUT'),750);closeTimer.unref?.();}return done;}};
+ return {rpc(method,params){if(failure||closed)fail(failure||'LANDING_ROOT_MCP_CLOSED');const id=++seq;return new Promise((resolve,reject)=>{pending.set(id,{resolve,reject});send({id,method,params});});},initialized(){send({method:'initialized',params:{}});},async close(){
+  const requestsSettled=!failure&&pending.size===0;
+  if(requestsSettled)clearTimeout(timer);
+  if(!closed){child.stdin.end();closeTimer=setTimeout(()=>stop('LANDING_ROOT_MCP_CLOSE_TIMEOUT'),750);closeTimer.unref?.();}
+  const terminal=await done;
+  // A confirmed shutdown must not invalidate already settled RPC results.
+  if(requestsSettled&&terminal.failure==='LANDING_ROOT_MCP_CLOSE_TIMEOUT'&&!signal?.aborted)return {...terminal,code:0,failure:null};
+  return terminal;
+ }};
 }
 function createRootLifecycle({binary='codex',environment:source=process.env,model='',spawnProcess=spawn,checkConnection=connection.checkConnection,timeoutMs=45000}={}){
  async function inspectOnce(input,{create=false,fit=false,observe=false,capture,signal,onProcess,onToolCall},paged=false) {

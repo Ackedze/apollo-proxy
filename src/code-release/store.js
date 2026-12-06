@@ -11,13 +11,23 @@ const STORE_SCHEMA = 'apollo.proxy-code-store.v1';
 const MANIFEST = 'code-release.json';
 const BOOTSTRAP_MODULES=['src/code-release/store.js','src/code-release/git.js','src/code-release/supervisor.js'];
 const SCHEMAS=['schemas/apollo-predicate-capabilities.v1.json','schemas/apollo-generation-semantic-plan.schema.json'];
+// Fixed upstream Python paths; candidate manifests cannot widen this set.
+const EDITORIAL_PYTHON = new Set([
+  "src/skills/editorial/upstream/4cb3/task-passport/scripts/build_flow.py",
+  "src/skills/editorial/upstream/4cb3/text-reviewer/scripts/check.py",
+  "src/skills/editorial/upstream/task-passport/scripts/build_flow.py",
+  "src/skills/editorial/upstream/text-reviewer/scripts/check.py",
+  "src/skills/editorial/upstream/ux-writer/scripts/build_data.py",
+  "src/skills/editorial/upstream/ux-writer/scripts/build_patterns.py",
+  "src/skills/editorial/upstream/ux-writer/scripts/check.py"
+]);
 const fail = code => { throw Object.assign(Error(code), {code}); };
 const json = file => JSON.parse(fs.readFileSync(file, 'utf8'));
 const allowedFile = file => typeof file === 'string' && !/[\\\x00-\x1f]/.test(file)
   && file.split('/').every(p => p && p !== '.' && p !== '..')
   && !BOOTSTRAP_MODULES.includes(file)
   && (['server.js','package.json','recipes/catalog.json','scripts/list-agent-models.js','src/skills/ux-writer/checker.py',...SCHEMAS].includes(file)
-    || /^src\/.+\.(js|json|md)$/.test(file));
+    || /^src\/.+\.(js|json|md)$/.test(file) || EDITORIAL_PYTHON.has(file));
 const record = manifest => ({id:manifest.id, version:manifest.version});
 function compatibility(home) {
   const deps = json(path.join(home,'package.json')).dependencies || {};

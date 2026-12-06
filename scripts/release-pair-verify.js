@@ -93,7 +93,9 @@ async function appVerification({ c, l, run }) {
     const release = await read(path.join(l.signed, 'release.json')), bytes = await fs.readFile(path.join(l.signed, release.archive));
     check(release.version === c.version && release.build === c.buildNumber && release.bytes === bytes.length && release.sha256 === sha(bytes) && release.feedURL === current.SUFeedURL && release.publicKey === current.SUPublicEDKey, 'RELEASE_ARCHIVE_INVALID');
     const xml = await fs.readFile(path.join(l.signed, 'appcast.xml'), 'utf8');
-    const appcast = JSON.parse((await run('python3', ['-c', 'import xml.etree.ElementTree as E,json,sys;print(json.dumps(E.parse(sys.argv[1]).find(".//enclosure").attrib))', path.join(l.signed, 'appcast.xml')])).stdout);
+    const feed = JSON.parse((await run('python3', ['-c', 'import xml.etree.ElementTree as E,json,sys;r=E.parse(sys.argv[1]);d=r.find("./channel/item/description");print(json.dumps({"enclosure":r.find(".//enclosure").attrib,"notes":None if d is None else d.text,"format":None if d is None else d.get("{http://www.andymatuschak.org/xml-namespaces/sparkle}format")}))', path.join(l.signed, 'appcast.xml')])).stdout);
+    check(typeof c.notes?.app === 'string' && c.notes.app.trim() && feed.notes === c.notes.app.trim() && feed.format === 'plain-text', 'RELEASE_NOTES_INVALID');
+    const appcast = feed.enclosure;
     check(appcast.url === l.appBase + '/' + release.archive && Number(appcast.length) === bytes.length, 'RELEASE_APPCAST_INVALID');
     signature(current.SUPublicEDKey, bytes, appcast['{http://www.andymatuschak.org/xml-namespaces/sparkle}edSignature']);
     const entries = JSON.parse((await run('python3', ['-c', 'import zipfile,json,sys;print(json.dumps(zipfile.ZipFile(sys.argv[1]).namelist()))', path.join(l.signed, release.archive)])).stdout);
@@ -185,16 +187,28 @@ async function consumers({ c, l }, releaseRoot, runtimeRoot) {
     return { projectedDeclaredFiles: projected, dataId: manifest.id, probeFile: selectProbe(manifest, gen), generationVersion: gen.version, namingVersion: naming.version, landingAvailable: landingStatus.available };
 }
 
+async function sourceDelivery(sourceRoot, emittedRoot) {
+    const { codeFiles } = require('../src/code-release/store');
+    const expected = codeFiles(sourceRoot), actual = codeFiles(emittedRoot);
+    check(JSON.stringify(expected) === JSON.stringify(actual), 'RELEASE_SOURCE_DELIVERY_MISMATCH');
+    // Bootstrap modules are outside codeFiles; startup inputs also live outside src.
+    const names = new Set([...expected, '.env.example', 'codex-workspace/AGENTS.md',
+        ...(await tree(path.join(sourceRoot, 'src'))).map(row => path.relative(sourceRoot, row.path))]);
+    for (const name of names) {
+        const original = await pin(path.join(sourceRoot, name));
+        const emitted = await pin(path.join(emittedRoot, name)).catch(() => fail('RELEASE_SOURCE_DELIVERY_MISMATCH', name));
+        check(emitted.sha256 === original.sha256 && emitted.bytes === original.bytes, 'RELEASE_SOURCE_DELIVERY_MISMATCH', name);
+    }
+}
+
 async function localVerification(o) {
     const { c, l, run, password } = o, p = path.join(l.app, 'Contents/Resources/embedded-proxy');
     const app = await appVerification(o), api = require(path.join(p, 'src/data-release')), secure = require(path.join(p, 'src/data-packages/protected'));
     const runtimeRoot = path.join(p, 'runtime/apollo'), index = await read(path.join(l.data, 'current.json'));
     check(api.readRuntime(runtimeRoot).id === api.readRuntime(c.runtimeRoot).id && index.runtimeId === api.readRuntime(runtimeRoot).id, 'RELEASE_RUNTIME_INVALID');
     check(JSON.stringify((await fs.readdir(path.join(p, 'runtime/seed'))).sort()) === '[".activation-required"]', 'RELEASE_EMBEDDED_DATA_FORBIDDEN');
-    for (const row of await tree(path.join(l.source, 'src'))) {
-        const emitted = await pin(path.join(p, path.relative(l.source, row.path)));
-        check(emitted.sha256 === row.sha256 && emitted.bytes === row.bytes, 'RELEASE_SOURCE_DELIVERY_MISMATCH');
-    }
+    await sourceDelivery(c.proxyRoot, l.source);
+    await sourceDelivery(l.source, p);
     const old = await read(path.join(c.previousData, 'current.json'));
     check(JSON.stringify(index.activation) === JSON.stringify(old.activation), 'RELEASE_ACTIVATION_CHANGED');
     const store = path.join(c.outputRoot, 'bootstrap-store');
@@ -382,4 +396,4 @@ async function publicApp(o) {
 }
 
 module.exports = { fail, check, sha, read, json, pin, tree, verifyPins, overlaps, command, plist, signature, environmentProbe,
-    appVerification, consumers, selectProbe, testWorkspace, bootstrap, localVerification, observe, wireAccounting, anonymousBytes, publicData, migration, recovery, verifyRollback, publicApp };
+    appVerification, sourceDelivery, consumers, selectProbe, testWorkspace, bootstrap, localVerification, observe, wireAccounting, anonymousBytes, publicData, migration, recovery, verifyRollback, publicApp };

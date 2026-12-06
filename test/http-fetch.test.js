@@ -4,6 +4,32 @@ const assert = require('node:assert/strict');
 const http = require('node:http');
 const { fetch } = require('../src/http-fetch');
 
+test('response timer opt-out reaches Undici and preserves caller cancellation', async t => {
+  const {MockAgent} = require('undici');
+  const agent = new MockAgent();
+  agent.disableNetConnect();
+  t.after(() => agent.close());
+  agent.get('https://fixture.invalid').intercept({path:'/review'}).reply(200,'review').delay(500);
+  agent.get('https://fixture.invalid').intercept({path:'/ordinary'}).reply(200,'ordinary');
+  const observed = [];
+  let dispatched;
+  const ready = new Promise(resolve => { dispatched = resolve; });
+  const dispatcher = { dispatch(options, handler) {
+    observed.push([options.headersTimeout,options.bodyTimeout]);
+    const sent = agent.dispatch(options,handler);
+    dispatched();
+    return sent;
+  } };
+
+  const operation = new AbortController();
+  const request = fetch('https://fixture.invalid/review',{dispatcher,disableResponseTimeouts:true,signal:operation.signal});
+  await ready;
+  operation.abort();
+  await assert.rejects(request,{name:'AbortError'});
+  assert.equal(await (await fetch('https://fixture.invalid/ordinary',{dispatcher})).text(),'ordinary');
+  assert.deepEqual(observed,[[0,0],[undefined,undefined]]);
+});
+
 test('large non-keepalive response is drained before disk writes without a paused-parser process crash', async t => {
   const net = require('node:net'), { spawn } = require('node:child_process'), path = require('node:path');
   const payload = Buffer.alloc(1024 * 1024, 97);

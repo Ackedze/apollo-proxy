@@ -23,6 +23,15 @@ precondition(AppUpdateState.installing.isBusy)
 precondition(!AppUpdateState.failed("offline").canInstall)
 precondition(!AppUpdateState.current.canInstall)
 precondition(AppUpdateState.available("2.0").summary.contains("2.0"))
+let releaseNotes = "Что нового:\n• Параллельная загрузка обновлений.\n• Описание <изменений> & кавычки."
+let notesItem = SUAppcastItem(dictionary: [
+    "title": "Apollo Proxy", "sparkle:version": "2", "sparkle:shortVersionString": "1.4.68",
+    "enclosure": ["url": "https://github.com/example/proxy/releases/download/v2/app.zip", "length": "42"],
+    "description": ["content": releaseNotes, "format": "plain-text"]
+])!
+precondition(notesItem.itemDescription == releaseNotes)
+precondition(notesItem.itemDescriptionFormat == "plain-text")
+precondition(notesItem.releaseNotesURL == nil, "Embedded notes must not need a separate download")
 let controller = SPUStandardUpdaterController(startingUpdater:false,updaterDelegate:nil,userDriverDelegate:nil)
 let updater = AppUpdater()
 updater.updaterDidNotFindUpdate(controller.updater)

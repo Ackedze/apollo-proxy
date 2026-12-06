@@ -15,6 +15,33 @@ function load(releaseRoot, runtimeRoot) {
   try {
     const root = path.resolve(releaseRoot);
     const manifest = readReleaseFiles(root, runtimeRoot);
+    const original = require('../editorial').load(root,runtimeRoot,ID,manifest);
+    if (original) {
+      let consumedUx;
+      const rules = [...new Set([...original.documents].filter(([file]) => /^references\/.+\.md$/.test(file)).flatMap(([,body]) => [...body.matchAll(/^#{1,6} (.+)$/gm)].map(match => match[1])))];
+      return {...original,rules,
+        assertCurrent() { original.assertCurrent();consumedUx?.assertCurrent(); },
+        cleanVariants:async (findings,screens,platform) => {
+          const texts=findings.map(f => ({node:f.id,text:f.variant,opacity:1,role:screens.get(f.screenId)?.texts.find(t => t.id===f.nodeId)?.role || ''}));
+          const checked=await require('../editorial').check(original,{platform,texts});
+          for (const row of checked.findings) {
+            const t=texts.find(t => t.node===row.node);
+            if(t && row.rule.startsWith('глоссарий/') && row.found && row.write) {
+              const literal=row.found.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+              t.text=t.text.replace(new RegExp('(?<![\\p{L}\\p{N}_\u2011-])'+literal+'(?![\\p{L}\\p{N}_\u2011-])','gu'),()=>row.write);
+            }
+          }
+          const final=await require('../editorial').check(original,{platform,texts});
+          for(const row of final.findings) if(row.fixed_text) { const t=texts.find(t => t.node===row.node);if(t) t.text=row.fixed_text; }
+          for(const f of findings) f.variant=texts.find(t => t.node===f.id).text;
+        },
+        uxWriterProfile() {
+          const ux=require('../editorial').load(root,runtimeRoot,'ux-writer-v2',manifest);
+          if(!ux) throw error('TEXT_REVIEWER_DATA_REQUIRED');
+          ux.assertCurrent();consumedUx=ux;return {releaseId:ux.releaseId,version:ux.version};
+        },
+      };
+    }
     const pins = new Map(manifest.files.map(pin => [pin.file, pin]));
     const prefix = 'skills/' + ID + '/';
     const descriptorPath = prefix + 'manifest.json';
@@ -64,14 +91,28 @@ const signals = ['red','yellow','green','info'];
 const resolutions = ['text','design','question','none'];
 const observations = ['present','resolved','removed','unknown'];
 
-function modelFormat(rules) {
-  return {name:'text_reviewer_v1',invalidCode:'TEXT_REVIEWER_RESPONSE_INVALID',schema:object({
+function modelFormat(rules,original = false) {
+  const format = {name:'text_reviewer_v1',invalidCode:'TEXT_REVIEWER_RESPONSE_INVALID',schema:object({
     screens:array(object({screenId:string,status:choice(['readable','unclear'])})),
     coverage:array(object({requirementId:string,screenId:nullable,status:choice(coverageStates),evidence:string})),
     findings:array(object({ruleId:choice(rules),screenId:string,nodeId:nullable,requirementId:nullable,
       signal:choice(signals),how:choice(resolutions),evidence:string,issue:string,variant:nullable,previousId:nullable})),
     previous:array(object({id:string,status:choice(observations),evidence:string})),
   })};
+  if(original) {
+    format.schema.properties.classicRequired=object({required:{type:'boolean'},reasons:array(object({screenId:string,issue:string}))});
+    format.schema.properties.classicRequired.description='Уже установленные содержательные основания Classic по исходному references/fast-track.md; не финальное решение редактора и не доказательства скрытых host gates. true требует точных причин на реальных экранах, false — пустого массива.';
+    format.schema.required.push('classicRequired');
+  }
+  return format;
+}
+function validateClassic(value,screens) {
+  const known=new Set(screens.map(s=>s.id));
+  if(!value || typeof value!=='object' || Array.isArray(value) || Object.keys(value).sort().join(',')!=='reasons,required' || typeof value.required!=='boolean' ||
+    !Array.isArray(value.reasons) || value.reasons.length>5 || value.required!==(value.reasons.length>0) || value.reasons.some(row=>
+      !row || typeof row!=='object' || Object.keys(row).sort().join(',')!=='issue,screenId' || !known.has(row.screenId) ||
+      typeof row.issue!=='string' || !row.issue.trim() || row.issue.length>1000 || /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(row.issue))) throw error('TEXT_REVIEWER_RESPONSE_INVALID');
+  return value;
 }
 
 function modelInput(input, previous) {
@@ -79,4 +120,4 @@ function modelInput(input, previous) {
   return { name, passport, links, previous, screens:screens.map(({id,name,texts}) => ({id,name,texts})) };
 }
 
-module.exports = { ID, EXECUTOR, FILES, WIRE, load, modelFormat, modelInput, coverageStates, signals, resolutions, observations, error };
+module.exports = { ID, EXECUTOR, FILES, WIRE, load, modelFormat, validateClassic, modelInput, coverageStates, signals, resolutions, observations, error };

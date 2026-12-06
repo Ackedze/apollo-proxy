@@ -57,7 +57,17 @@ function readReleaseFiles(root, runtimeRoot) {
   if (manifest.schemaVersion !== RELEASE_SCHEMA || manifest.id !== idOf(manifest) || !Number.isFinite(Date.parse(manifest.generatedAt)) || !/^[a-f0-9]{64}$/.test(manifest.dataId || '') || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$/.test(manifest.knowledgeVersion || '')) fail('DATA_RELEASE_MANIFEST_INVALID');
   const runtime = readRuntime(runtimeRoot);
   if (manifest.runtimeId !== runtime.id || manifest.profileVersion !== runtime.profileVersion || manifest.nativeSourceHash !== runtime.nativeSourceHash) fail('DATA_RELEASE_RUNTIME_INCOMPATIBLE');
-  for(const pin of manifest.files||[]){const extension=path.extname(pin.file||'').toLowerCase();if(!/^(knowledge|contracts|skills)\//.test(pin.file||'')||!safe(pin.file)||!['.json','.md','.yaml','.yml','.txt','.zip','.ts'].includes(extension)||extension==='.ts'&&!/^contracts\/generation\/[a-f0-9]{64}\.ts$/.test(pin.file))fail('DATA_RELEASE_EXECUTABLE_FORBIDDEN');}
+  if(!Array.isArray(manifest.files))fail('DATA_RELEASE_INVENTORY_INVALID');
+  for(const pin of manifest.files)if(!/^(knowledge|contracts|skills)\//.test(pin?.file||'')||!safe(pin.file))fail('DATA_RELEASE_EXECUTABLE_FORBIDDEN');
+  inventorySize(manifest.files);
+  const editorial=require('../skills/editorial'),authorized=editorial.authorizedScriptPins(root,manifest,runtime);
+  for(const pin of manifest.files){
+    const extension=path.extname(pin.file||'').toLowerCase(),signed=authorized.get(pin.file);
+    if(!/^(knowledge|contracts|skills)\//.test(pin.file||'')||!safe(pin.file)||
+        !['.json','.md','.yaml','.yml','.txt','.zip','.ts','.csv'].includes(extension)&&!editorial.isPackagedScriptPin(pin)&&
+          !(signed&&signed.bytes===pin.bytes&&signed.sha256===pin.sha256)||
+        extension==='.ts'&&!/^contracts\/generation\/[a-f0-9]{64}\.ts$/.test(pin.file))fail('DATA_RELEASE_EXECUTABLE_FORBIDDEN');
+  }
   verifyFiles(root, manifest.files);
   const skillFiles=new Set();
   const catalog=require('../skills/catalog');
@@ -94,7 +104,10 @@ async function validateRelease(root, { runtimeRoot, validateData = validateInsta
   if (manifest.files.some(pin => pin.file.startsWith('skills/figma-layer-name-hygiene-run/'))) {
     require('../skills/run-skill').loadRunSkill(runtimeRoot,{releaseRoot:root}).assertCurrent();
   }
-  for(const entry of require('../skills/catalog').skillPackages(root,manifest))require('../landing/knowledge').readLandingSkill(root,entry.id,manifest).assertCurrent();
+  for(const entry of require('../skills/catalog').skillPackages(root,manifest)){
+    if(require('../skills/editorial').isSchema(entry.descriptor.schemaVersion))require('../skills/editorial').load(root,runtimeRoot,entry.id,manifest).assertCurrent();
+    else require('../landing/knowledge').readLandingSkill(root,entry.id,manifest).assertCurrent();
+  }
   return manifest;
 }
 

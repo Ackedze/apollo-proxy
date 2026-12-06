@@ -1085,13 +1085,15 @@ function assertCodexInputWithinBudget(metrics) {
 }
 
 const uxWriter = require('./src/skills/ux-writer');
+const editorialDiagnostics=require('./src/skills/editorial/run-diagnostics');
+const editorialNativeReads=require('./src/skills/editorial/native-reads');
 const openRouter = require('./src/skills/ux-writer/openrouter');
 const openRouterApproval = openRouterEnabled ? openRouter.createApproval(proxyControlKey) : null;
 let openRouterFailure = null;
 if (openRouterApproval) app.post('/ux-writer/openrouter/approval', openRouterApproval.respond);
 require('./src/skills/task-passport').mount(app, {
   approval: openRouterApproval,
-  agent: { provider: CLI_PROVIDER, invoke: require('./src/skills/task-passport/agent').createAgentInvoker() },
+  agent: { provider: CLI_PROVIDER, model:AGENT_MODEL || null, invoke: require('./src/skills/task-passport/agent').createAgentInvoker() },
   journal: tokenJournal,
   enter() {
     if (activeTaskPassportRuns) return null;
@@ -1112,34 +1114,65 @@ const textReviewerRuntime = require('./src/skills/text-reviewer').mount(app, {
   onFailure(failure) { openRouterFailure = failure; },
 });
 
+async function finalizeTextReview(result,prepared,options) {
+  const trace=options.editorialDiagnostics;
+  editorialDiagnostics.step(trace,'validation');
+  try {
+    const output=await uxWriter.finalizeResult(result,prepared);
+    editorialDiagnostics.step(trace,'validation','completed');return output;
+  }catch(error){
+    if(trace&&error.code==='UX_WRITER_RESPONSE_INVALID')trace.failure=editorialDiagnostics.validationFailure(error,result);
+    throw error;
+  }
+}
+
 async function callOpenRouterTextReview(payload, onProgress, options) {
+  const trace=options.editorialDiagnostics;editorialDiagnostics.step(trace,'prepare');
   emitCodexProgress(onProgress, 'checking_skill');
   const report = payload.report;
+  let key;
+  async function approve(texts) {
+    if(key)return;
+    onProgress?.({stage:'awaiting_openrouter_approval',progress:42,message:'Подтвердите отправку текстов в Apollo Proxy.'});
+    editorialDiagnostics.step(trace,'approval');
+    key=await openRouterApproval.wait({runId:options.runId,texts},options.signal);
+    editorialDiagnostics.step(trace,'approval','completed');
+  }
+  async function invoke({prompt,input,schema,images,assertCurrent},phase='provider') {
+    options.signal?.throwIfAborted();assertCurrent();
+    editorialDiagnostics.metadata(trace,{provider:'openrouter',model:openRouter.MODEL});editorialDiagnostics.step(trace,phase);
+    emitCodexProgress(onProgress,'starting_agent');
+    const tracked=tokenJournal.call({provider:'openrouter',model:openRouter.MODEL});let failure;
+    try {
+      options.onInput?.(input);
+      const output=await openRouter.complete({key,prompt,schema,images,cancellation:options.signal,
+        onUsage:usage=>tracked.event({type:'turn.completed',usage})});
+      if(phase==='provider')editorialDiagnostics.step(trace,phase,'completed');return output;
+    } catch(error) {failure=error;throw error;}
+    finally {tracked.end(failure);}
+  }
+  // ponytail: current native text approval does not cover PNG; enable after native image consent.
   const prepared = await uxWriter.prepare(report, normalizeApolloPlatform(report.scan.channel),
-    process.env.APOLLO_RELEASE_ROOT, process.env.APOLLO_PROJECT_ROOT);
+    process.env.APOLLO_RELEASE_ROOT, process.env.APOLLO_PROJECT_ROOT,undefined,async request=>{
+      assertCodexInputWithinBudget(buildCodexInputMetrics(request.prompt,JSON.parse(request.input)));
+      editorialDiagnostics.step(trace,'prepare','completed');
+      await approve(request.texts);return invoke(request,'role_assignment');
+    },{onCheck:options.onCheck,onRoles:options.onRoles,allowImages:false,signal:options.signal,nativeRead:options.nativeRead});
+  editorialDiagnostics.metadata(trace,{skillVersion:prepared.version,releaseId:prepared.releaseId,skillRevision:prepared.originalRevision});
+  editorialDiagnostics.step(trace,'prepare','completed');
   prepared.assertCurrent();
   if (!prepared.request.texts.length) return uxWriter.validateResult({ findings: [] }, prepared);
   const { prompt, input } = uxWriter.buildInvocation(prepared.request);
   assertCodexInputWithinBudget(buildCodexInputMetrics(prompt, prepared.request));
-  onProgress?.({ stage: 'awaiting_openrouter_approval', progress: 42,
-    message: 'Подтвердите отправку текстов в Apollo Proxy.' });
-  const key = await openRouterApproval.wait({ runId: options.runId, texts: prepared.request.texts.length });
+  await approve(prepared.request.texts.length);
   prepared.assertCurrent();
-  emitCodexProgress(onProgress, 'starting_agent');
-  const tracked = tokenJournal.call({ provider: 'openrouter', model: openRouter.MODEL });
-  try {
-    options.onInput?.(input);
-    const result = await openRouter.complete({ key, prompt,
-      onUsage: usage => tracked.event({ type: 'turn.completed', usage }),
-    });
-    prepared.assertCurrent();
-    return uxWriter.validateResult(result, prepared);
-  } finally {
-    tracked.end();
-  }
+  const result=await invoke({prompt,input,schema:prepared.schema?require(prepared.schema):undefined,assertCurrent:prepared.assertCurrent});
+  prepared.assertCurrent();
+  return finalizeTextReview(result, prepared, options);
 }
 
 async function callCodexValidator(payload, onProgress, options = {}) {
+  const trace=options.editorialDiagnostics;editorialDiagnostics.step(trace,'prepare');
   const pilot = progressBarPilot.isProgressBarPilot(payload), pilotUsageEvents = [], pilotStarted = Date.now();
   emitCodexProgress(onProgress, 'checking_skill');
   const runtimeManifest = assertCodexRuntimeReady();
@@ -1192,7 +1225,15 @@ async function callCodexValidator(payload, onProgress, options = {}) {
     let prepared;
     if (payload.report?.reportKind === uxWriter.REPORT_KIND) {
       writerRun = await uxWriter.prepare(payload.report, normalizeApolloPlatform(payload.report.scan.channel),
-        process.env.APOLLO_RELEASE_ROOT, process.env.APOLLO_PROJECT_ROOT);
+        process.env.APOLLO_RELEASE_ROOT, process.env.APOLLO_PROJECT_ROOT,undefined,request=>{
+          assertCodexInputWithinBudget(buildCodexInputMetrics(request.prompt,JSON.parse(request.input)));
+          editorialDiagnostics.step(trace,'prepare','completed');
+          editorialDiagnostics.metadata(trace,{provider:CLI_PROVIDER,model:AGENT_MODEL});editorialDiagnostics.step(trace,'role_assignment');
+          return require('./src/skills/editorial/role-agent').createRoleInvoker()({...request,
+            cancellation:options.signal,onProgress,onInput:options.onInput});
+        },{onCheck:options.onCheck,onRoles:options.onRoles,signal:options.signal,nativeRead:options.nativeRead});
+      editorialDiagnostics.metadata(trace,{skillVersion:writerRun.version,releaseId:writerRun.releaseId,skillRevision:writerRun.originalRevision});
+      editorialDiagnostics.step(trace,'prepare','completed');
       if (!writerRun.request.texts.length) {
         writerRun.assertCurrent();
         return uxWriter.validateResult({ findings: [] }, writerRun);
@@ -1272,7 +1313,7 @@ async function callCodexValidator(payload, onProgress, options = {}) {
         );
       }
       const outputSchema =
-        writerRun ? uxWriter.SCHEMA : pilot ? path.join(__dirname, 'src/reports', progressBarPilot.schemaFileFor(requestDocument)) : mode === 'pattern-report' &&
+        writerRun ? (writerRun.schema || uxWriter.SCHEMA) : pilot ? path.join(__dirname, 'src/reports', progressBarPilot.schemaFileFor(requestDocument)) : mode === 'pattern-report' &&
         requestDocument?.transport?.mode === 'semantic-v1'
           ? CODEX_PATTERN_OUTPUT_SCHEMA
           : CODEX_OUTPUT_SCHEMA;
@@ -1352,6 +1393,7 @@ async function callCodexValidator(payload, onProgress, options = {}) {
         : mode === 'customization-report'
         ? 'analyzing_report'
         : 'analyzing_layout';
+      if(writerRun){editorialDiagnostics.metadata(trace,{provider:CLI_PROVIDER,model:AGENT_MODEL});editorialDiagnostics.step(trace,'provider');}
       const passResult = await runCodexProcess(
         args,
         prompt,
@@ -1368,11 +1410,13 @@ async function callCodexValidator(payload, onProgress, options = {}) {
               ? APOLLO_CODEX_PATTERN_REASONING_EFFORT
               : null,
           runtimeBudgetMs: pilot ? 120000 : undefined,
+          signal:writerRun?options.signal:undefined,
           workingDirectory: pilot ? runDirectory : undefined,
           onEvent: pilot ? event => { if (pilotUsageEvents.length < 2000) pilotUsageEvents.push(event); } : undefined,
           onInput: writerInvocation && options.onInput ? () => options.onInput(writerInvocation.input) : undefined,
         }
       );
+      if(writerRun)editorialDiagnostics.step(trace,'provider','completed');
       passResults.push({ pass: requestDocument, result: passResult });
       if (persistDebug) {
         await writeCodexDebugArtifact(
@@ -1425,7 +1469,7 @@ async function callCodexValidator(payload, onProgress, options = {}) {
     }
     if (writerRun) {
       writerRun.assertCurrent();
-      return uxWriter.validateResult(result, writerRun);
+      return await finalizeTextReview(result, writerRun, options);
     }
     const normalized = normalizeCodexValidation(
       result,
@@ -1464,7 +1508,7 @@ async function callCodexValidator(payload, onProgress, options = {}) {
 
 const validCodexInputKey = key => typeof key === 'string' && /^[a-f0-9]{64}$/.test(key);
 
-function createCodexRun(payload, inputKey, useOpenRouter = false) {
+function createCodexRun(payload, inputKey, useOpenRouter = false, nativeReadEnabled = false) {
   const id = `run_${crypto.randomUUID()}`;
   const now = new Date().toISOString();
   const run = {
@@ -1480,7 +1524,18 @@ function createCodexRun(payload, inputKey, useOpenRouter = false) {
     error: null,
     knowledgeRelease: APOLLO_KNOWLEDGE_RELEASE,
   };
+  if(payload.report?.reportKind===uxWriter.REPORT_KIND){
+    run.editorialDiagnostics=editorialDiagnostics.create(uxWriter.ID,{proxyVersion:process.env.APOLLO_CODE_VERSION||APOLLO_PROXY_VERSION});
+    editorialDiagnostics.step(run.editorialDiagnostics,'preflight','completed');
+    run.editorialCheck={attempts:0,completed:0,inputTexts:0};
+  }
   if (payload.report?.reportKind === uxWriter.REPORT_KIND && validCodexInputKey(inputKey)) run.inputKey = inputKey;
+  if(run.inputKey&&nativeReadEnabled){
+    run.controller=new AbortController();
+    run.nativeReadVersion=editorialNativeReads.VERSION;
+    run.native=editorialNativeReads.create({kind:'ux-screen-images',screenIds:payload.report.facts.scopes.map(s=>s.nodeId),signal:run.controller.signal,
+      onRequest:value=>{if(value)run.nativeRead=value;else delete run.nativeRead;},onCancel:()=>run.controller.abort()});
+  }
   codexRuns.set(id, run);
   appendCodexRunProgress(run, CODEX_PROGRESS_STAGES.queued);
   activeCodexRuns += 1;
@@ -1488,16 +1543,20 @@ function createCodexRun(payload, inputKey, useOpenRouter = false) {
   Promise.resolve()
     .then(() => tokenJournal.operation(useOpenRouter ? 'Проверка текстов' : 'Проверить · AI', async () => {
       run.status = 'running';
+      if(run.editorialDiagnostics)run.editorialDiagnostics.status=run.status;
       const validate = useOpenRouter ? callOpenRouterTextReview : callCodexValidator;
       const validation = await validate(
         payload,
         (progressEvent) => {
           appendCodexRunProgress(run, progressEvent);
         },
-        { runId: id, onInput: run.inputKey ? input => { run.agentInput = input; } : undefined }
+        { runId: id, onInput: run.inputKey ? input => { run.agentInput = input; } : undefined,signal:run.controller?.signal,nativeRead:run.native?.request,
+          ...(run.editorialDiagnostics?{editorialDiagnostics:run.editorialDiagnostics,onCheck:editorialDiagnostics.checkObserver(run.editorialCheck,run.editorialDiagnostics),onRoles:editorialDiagnostics.roleObserver(run.editorialDiagnostics)}:{}) }
       );
+      run.controller?.signal.throwIfAborted();
       run.status = 'completed';
       run.validation = validation;
+      editorialDiagnostics.finish(run.editorialDiagnostics,run.status,{outcome:validation.coverage?.status||'completed'});
       appendCodexRunProgress(run, {
         stage: 'completed',
         progress: CODEX_PROGRESS_STAGES.completed.progress,
@@ -1505,6 +1564,7 @@ function createCodexRun(payload, inputKey, useOpenRouter = false) {
       });
     }))
     .catch((error) => {
+      if(run.controller?.signal.aborted){run.status='cancelled';run.error=null;editorialDiagnostics.finish(run.editorialDiagnostics,run.status);run.updatedAt=new Date().toISOString();return;}
       if (useOpenRouter) openRouterFailure = { runId: id, code: error?.code || 'OPENROUTER_UNAVAILABLE' };
       run.status = 'failed';
       run.error = {
@@ -1513,6 +1573,7 @@ function createCodexRun(payload, inputKey, useOpenRouter = false) {
         code: error?.code || null,
         details: error?.details || null,
       };
+      editorialDiagnostics.finish(run.editorialDiagnostics,run.status,{error});
       run.updatedAt = new Date().toISOString();
       console.error('[Apollo][codex] run failed', {
         runId: id,
@@ -1523,6 +1584,7 @@ function createCodexRun(payload, inputKey, useOpenRouter = false) {
       });
     })
     .finally(() => {
+      run.native?.close();
       activeCodexRuns = Math.max(0, activeCodexRuns - 1);
       const cleanupTimer = setTimeout(
         () => codexRuns.delete(id),
@@ -1578,7 +1640,9 @@ function publicCodexRun(run) {
     validation: run.status === 'completed' ? run.validation : null,
     error: run.status === 'failed' ? run.error : null,
     knowledgeRelease: run.knowledgeRelease,
+    ...(run.editorialDiagnostics?{editorialDiagnostics:run.editorialDiagnostics,editorialCheck:run.editorialCheck}:{}),
     ...(run.inputKey ? { agentInputAvailable: Boolean(run.agentInput) } : {}),
+    ...(run.nativeReadVersion?{nativeReadVersion:run.nativeReadVersion,...(run.nativeRead?{nativeRead:run.nativeRead}:{})}:{}),
   };
 }
 
@@ -1625,6 +1689,7 @@ app.get('/health', async (req, res) => {
   }
   res.json({
     ok: true,
+    editorialNativeReadVersion:editorialNativeReads.VERSION,
     activeRequests: activeApiRequests,
     capabilities: { dialoguePlatformRouting: true, parallelDialogue: true },
     dialogue: { busy: Boolean(activeDialogue), cancelScope: 'server-request' },
@@ -1791,6 +1856,7 @@ app.post('/v1/validate/codex/runs', (req, res) => {
 
 app.post('/v1/analyze/codex/runs', (req, res) => {
   const payload = req.body ?? {};
+  if(Object.hasOwn(payload,'editorialNative'))return res.status(400).json({success:false,error:'EDITORIAL_NATIVE_RETIRED'});
   const validationError = validateCodexReportRequest(payload);
   if (validationError) {
     res.status(400).json({ success: false, error: validationError });
@@ -1804,7 +1870,12 @@ app.post('/v1/analyze/codex/runs', (req, res) => {
     }
     if (activeCodexRuns >= 1) { res.status(429).json({ success: false, error: 'Codex is already processing another Apollo request.' }); return; }
     if (useOpenRouter) openRouterFailure = null;
-    const run = createCodexRun(payload, req.headers?.['x-apollo-input-key'], useOpenRouter); res.status(202).json({ success: true, run });
+    const nativeEnabled=req.get(editorialNativeReads.HEADER)===editorialNativeReads.VERSION;
+    if(nativeEnabled&&payload.report?.reportKind===uxWriter.REPORT_KIND){
+      let invalid;try{invalid=uxWriter.validateCapture(payload.report);}catch{invalid=true;}
+      if(invalid)return res.status(400).json({success:false,error:'UX_WRITER_INPUT_INVALID'});
+    }
+    const run = createCodexRun(payload, req.headers?.['x-apollo-input-key'], useOpenRouter,nativeEnabled); res.status(202).json({ success: true, run });
   }
   if (progressBarPilot.isProgressBarPilot(payload)) {
     void Promise.resolve().then(async () => {
@@ -1824,7 +1895,8 @@ app.post('/v1/analyze/codex/runs', (req, res) => {
 
 function respondWithCodexRun(req, res) {
   const run = codexRuns.get(req.params.runId);
-  if (!run) {
+  const key=req.get('X-Apollo-Input-Key');
+  if (!run || run.native&&(!openRouter.allowsLocalRequest(req)||!validCodexInputKey(key)||!crypto.timingSafeEqual(Buffer.from(key),Buffer.from(run.inputKey)))) {
     res.status(404).json({ success: false, error: 'Codex run not found.' });
     return;
   }
@@ -1833,6 +1905,16 @@ function respondWithCodexRun(req, res) {
 
 app.get('/v1/validate/codex/runs/:runId', respondWithCodexRun);
 app.get('/v1/analyze/codex/runs/:runId', respondWithCodexRun);
+app.post('/v1/analyze/codex/runs/:runId',(req,res)=>{
+  res.set('Cache-Control','no-store');
+  const run=codexRuns.get(req.params.runId),key=req.get('X-Apollo-Input-Key');
+  if(!run?.native||!openRouter.allowsLocalRequest(req)||!validCodexInputKey(key)||!crypto.timingSafeEqual(Buffer.from(key),Buffer.from(run.inputKey)))return res.status(404).json({success:false,error:'EDITORIAL_RUN_UNAVAILABLE'});
+  try{
+    if(req.body&&Object.keys(req.body).join(',')==='status'&&req.body.status==='cancelled')run.controller.abort();
+    else run.native.acknowledge(req.body);
+    return res.status(202).json({success:true,run:publicCodexRun(run)});
+  }catch(error){return res.status(error.status||400).json({success:false,error:error.code||'EDITORIAL_NATIVE_READ_INVALID'});}
+});
 app.get('/v1/analyze/codex/runs/:runId/input', (req, res) => {
   res.set('Cache-Control', 'no-store');
   const run = codexRuns.get(req.params.runId);

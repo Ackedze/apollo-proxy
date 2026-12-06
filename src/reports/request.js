@@ -77,7 +77,7 @@ function validateCodexReportRequest(payload) {
     return 'Apollo text report facts.texts must be an array.';
   }
   if (
-    isTextReportPayload(payload) &&
+    isTextReportPayload(payload) && report.reportKind !== uxWriter.REPORT_KIND &&
     report.facts.texts.length > 5000
   ) {
     return 'Apollo text report contains too many text nodes.';

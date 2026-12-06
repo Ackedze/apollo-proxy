@@ -26,14 +26,16 @@ function fail(code, status = 503) {
   throw Object.assign(new Error(code), { code, status });
 }
 
-function invalidResult(reason, context) {
+function invalidResult(reason, context, field) {
   const code = 'UX_WRITER_RESPONSE_INVALID';
-  throw Object.assign(new Error(code), { code, status: 502, details: { reason, ...context } });
+  const error=Object.assign(new Error(code), { code, status: 502, details: { reason, ...context } });
+  if(field)Object.defineProperty(error,'editorialField',{value:field});
+  throw error;
 }
 
 function validateCapture(report) {
   const scopes = report?.facts?.scopes;
-  if (!Array.isArray(scopes) || !scopes.length || scopes.length > 5000) return 'UX-writer requires selected scopes.';
+  if (!Array.isArray(scopes) || !scopes.length) return 'UX-writer requires selected scopes.';
   const ids = new Set();
   for (const scope of scopes) {
     if (typeof scope?.nodeId !== 'string' || !scope.nodeId || typeof scope.name !== 'string' || typeof scope.overlay !== 'boolean' ||
@@ -236,14 +238,17 @@ function patternText(body, source) {
   return matches.map(block => block.split(/^## (?!#)/m)[0].trim()).join('\n\n');
 }
 
-function runChecker({ rules, glossary, platform, texts, roles }) {
+function runChecker({ rules, glossary, platform, texts, roles, onCheck }) {
   return new Promise((resolve, reject) => {
+    onCheck?.({status:'started',inputTexts:texts.length});
     const child = execFile(process.env.APOLLO_UX_WRITER_PYTHON || '/usr/bin/python3',
       ['-I', path.join(__dirname, 'checker.py')],
       { timeout: 30000, maxBuffer: 16 * 1024 * 1024 }, (error, stdout) => {
-        if (error?.code === 65) return reject(Object.assign(new Error('UX-writer: недействительные данные формальной проверки.'), { code: 'UX_WRITER_RULES_INVALID' }));
-        if (error) return reject(Object.assign(new Error('UX-writer: не запустилась формальная проверка Python.'), { code: 'UX_WRITER_CHECKER_UNAVAILABLE' }));
-        try { resolve(JSON.parse(stdout)); } catch (parseError) { reject(parseError); }
+        if (error?.code === 65) {onCheck?.({status:'failed',code:'UX_WRITER_RULES_INVALID'});return reject(Object.assign(new Error('UX-writer: недействительные данные формальной проверки.'), { code: 'UX_WRITER_RULES_INVALID' }));}
+        if (error) {onCheck?.({status:'failed',code:'UX_WRITER_CHECKER_UNAVAILABLE'});return reject(Object.assign(new Error('UX-writer: не запустилась формальная проверка Python.'), { code: 'UX_WRITER_CHECKER_UNAVAILABLE' }));}
+        let parsed;
+        try {parsed=JSON.parse(stdout);} catch (parseError) {onCheck?.({status:'failed'});return reject(parseError);}
+        onCheck?.({status:'completed'});resolve(parsed);
       });
     child.stdin.on('error', () => {});
     child.stdin.end(JSON.stringify({ rules, glossary, roles, input: { platform, texts } }));
@@ -279,10 +284,13 @@ function replacementChecker(root, manifest) {
   };
 }
 
-async function prepare(report, platform, releaseRoot, runtimeRoot, check = runChecker) {
+async function prepare(report, platform, releaseRoot, runtimeRoot, check = runChecker, assignRoles, {onCheck,onRoles,allowImages,signal,nativeRead}={}) {
   if (!releaseRoot) fail('UX_WRITER_DATA_REQUIRED');
   const root = path.resolve(releaseRoot);
   const manifest = readReleaseFiles(root, runtimeRoot);
+  const original = require('../editorial').load(root,runtimeRoot,ID,manifest);
+  if (original?.toolWorkflow) fail('EDITORIAL_TOOL_SESSION_REQUIRED');
+  if (original) return require('../editorial/ux-writer').prepare(report,platform,original,assignRoles,{onCheck,onRoles,allowImages,signal,nativeRead});
   const releaseManifestHash = sha(fs.readFileSync(path.join(root, 'manifest.json')));
   const pins = new Map(manifest.files.map(pin => [pin.file, pin]));
   const prefix = 'skills/' + ID + '/';
@@ -360,7 +368,7 @@ async function prepare(report, platform, releaseRoot, runtimeRoot, check = runCh
       else if (documents.get(source.path) !== text) documents.set(source.path, documents.get(source.path) + '\n\n' + text);
     }
   }
-  const checks = await check({ rules, glossary, platform: platformFamily, texts, roles: [...(roleMapping?.roles ?? LEGACY_TEXT_ROLES)] });
+  const checks = await check({ rules, glossary, platform: platformFamily, texts, roles: [...(roleMapping?.roles ?? LEGACY_TEXT_ROLES)],...(onCheck?{onCheck}:{}) });
   const stubRule = rules.copy?.stubRule, textNodes = new Set(texts.map(text => text.node));
   for (const row of checks.hygiene || []) if (stubRule && row.rule === stubRule && textNodes.has(row.node)) {
     unverifiedTexts.push({ nodeId: row.node, reason: row.write });
@@ -396,6 +404,7 @@ function resolveRuleId(text, ruleId) {
 }
 
 function buildInvocation(request) {
+  if (request.original) return require('../editorial/ux-writer').buildInvocation(request);
   const components = [];
   const componentIndices = new Map();
   const fixedTexts = new Map((request.checks.findings || [])
@@ -445,8 +454,10 @@ function comparableTypography(text) {
 }
 
 function validateResult(result, prepared) {
+  const RULES = prepared.request.checkerSource || 'references/checker-rules.json';
+  const GLOSSARY = prepared.request.glossarySource || 'references/glossary.json';
   if (!Array.isArray(result?.findings)) invalidResult('missing-findings');
-  const formalFindings = (prepared.request.checks?.findings ?? []).map(check => ({
+  const formalFindings = [...(prepared.request.checks?.findings ?? []),...(prepared.request.original ? prepared.request.checks?.hygiene || [] : [])].map(check => ({
     nodeId: check?.node,
     priority: ({ '🔴': 'error', '🟡': 'warning', 'ℹ️': 'info' })[check?.severity],
     category: check?.type,
@@ -459,11 +470,19 @@ function validateResult(result, prepared) {
   }));
   const nodes = new Set(prepared.request.texts.map(t => t.node));
   const sourceText = new Map(prepared.request.sources.map(s => [s.path, s.text]));
+  if(prepared.request.original) sourceText.set('SKILL.md',prepared.request.instructions);
+  const scopeByNode=new Map(prepared.request.texts.map(t=>[t.node,t.scopeNodeId]));
+  const scopeSources=prepared.request.scopeSources&&new Map(prepared.request.scopeSources.map(row=>[row.scopeNodeId,new Set(row.paths)]));
   const checkedRules = new Map();
+  const checkedGlossary = new Map();
   const autofixes = new Map();
   for (const group of CHECK_GROUPS) {
     for (const check of prepared.request.checks?.[group] ?? []) {
-      if (typeof check.rule !== 'string' || check.rule.startsWith('глоссарий/')) continue;
+      if(typeof check.rule !== 'string') continue;
+      if(check.rule.startsWith('глоссарий/')) {
+        if(!checkedGlossary.has(check.node)) checkedGlossary.set(check.node,new Set());
+        checkedGlossary.get(check.node).add(check.rule);continue;
+      }
       if (!checkedRules.has(check.node)) checkedRules.set(check.node, new Set());
       checkedRules.get(check.node).add(check.rule);
       if (typeof check.fixed_text === 'string') autofixes.set(check.node, check);
@@ -473,28 +492,38 @@ function validateResult(result, prepared) {
   const findings = [];
   const replacementConflicts = new Set();
   const contextualNodes = new Set();
+  const informationalDecisions = new Set();
   const priorities = { error: 2, warning: 1, info: 0 };
   let unsupported = 0;
+  const rejectedSourceNodes = new Set();
   let unbound = 0;
   let duplicates = 0;
   let unsafeReplacements = 0;
-  for (const [findingIndex, row] of [...result.findings, ...formalFindings].entries()) {
+  const modelFindings=prepared.request.original ? result.findings.map(row=>row && typeof row==='object' && !Object.hasOwn(row,'replacement') ? {...row,replacement:null}:row) : result.findings;
+  for (const [findingIndex, row] of [...modelFindings, ...formalFindings].entries()) {
     const formal = findingIndex >= result.findings.length;
     if (typeof row?.nodeId !== 'string' || !row.nodeId.trim() ||
         !['error', 'warning', 'info'].includes(row.priority) ||
         typeof row.category !== 'string' || !row.category.trim() || typeof row.message !== 'string' || !row.message.trim() ||
         !(row.replacement === null || typeof row.replacement === 'string')) {
-      invalidResult('invalid-finding-fields', { findingIndex });
+      const field=typeof row?.nodeId!=='string'||!row.nodeId.trim()?'nodeId':!['error','warning','info'].includes(row.priority)?'priority':
+        typeof row.category!=='string'||!row.category.trim()?'category':typeof row.message!=='string'||!row.message.trim()?'message':'replacement';
+      invalidResult('invalid-finding-fields', { findingIndex, ...(prepared.request.original?{field}:{}) },field);
     }
+    if (prepared.request.original && !formal && (typeof row.group !== 'string' || !row.group.trim())) invalidResult('missing-primary-group',{findingIndex});
     if (!Array.isArray(row.sources) || !row.sources.length) invalidResult('missing-sources', { findingIndex });
     if (!nodes.has(row.nodeId)) {
       if (row.sources.some(source => typeof source?.path !== 'string' || typeof source.ruleId !== 'string')) {
-        invalidResult('invalid-finding-fields', { findingIndex });
+        invalidResult('invalid-finding-fields', { findingIndex, ...(prepared.request.original?{field:'sources'}:{}) },'sources');
       }
       unbound += 1;
       continue;
     }
     const sources = row.sources.map(source => {
+      if(scopeSources&&!formal&&!['SKILL.md',RULES,GLOSSARY].includes(source?.path)&&!scopeSources.get(scopeByNode.get(row.nodeId))?.has(source?.path))return null;
+      if(prepared.request.original && source?.path === GLOSSARY) {
+        return checkedGlossary.get(row.nodeId)?.has(source.ruleId) ? {path:GLOSSARY,ruleId:source.ruleId} : null;
+      }
       if (source?.path === RULES) {
         return checkedRules.get(row.nodeId)?.has(source.ruleId) ? { path: RULES, ruleId: source.ruleId } : null;
       }
@@ -503,6 +532,7 @@ function validateResult(result, prepared) {
     });
     if (sources.includes(null)) {
       unsupported += 1;
+      rejectedSourceNodes.add(row.nodeId);
       continue;
     }
     // Preserve result order while keeping a pure mechanical echo owned by the checker.
@@ -513,6 +543,10 @@ function validateResult(result, prepared) {
     if (seen.has(row.nodeId) && !formal) {
       duplicates += 1;
       continue;
+    }
+    if (prepared.request.original && !formal && row.priority === 'info' && row.replacement === null &&
+        sources.some(source => source.path !== RULES && source.path !== GLOSSARY)) {
+      informationalDecisions.add(row.nodeId);
     }
     let replacement = row.replacement;
     if (replacement !== null) {
@@ -530,6 +564,8 @@ function validateResult(result, prepared) {
       }
     }
     if (formal && seen.has(row.nodeId)) {
+      // The original executor has deferred this layer after applying its source hierarchy.
+      if (informationalDecisions.has(row.nodeId)) continue;
       const existing = seen.get(row.nodeId);
       existing.message = [...new Set([...existing.message.split('\n'), ...row.message.split('\n')])].join('\n');
       existing.category = [...new Set([...existing.category.split(' · '), row.category])].join(' · ');
@@ -538,13 +574,15 @@ function validateResult(result, prepared) {
         if (!existing.sources.some(item => item.path === source.path && item.ruleId === source.ruleId)) existing.sources.push(source);
       }
       if (replacement !== null && !replacementConflicts.has(row.nodeId)) {
-        if (existing.replacement !== null && existing.replacement !== replacement) {
+        if (prepared.request.original && prepared.verifiedReplacementIds?.has(row.nodeId) && contextualNodes.has(row.nodeId)) {
+          // Original checker verified the complete contextual proposal; it remains individual.
+        } else if (existing.replacement !== null && existing.replacement !== replacement) {
           existing.replacement = null;
           replacementConflicts.add(row.nodeId);
         } else existing.replacement = replacement;
       }
     } else {
-      const finding = { ...(codeOwned || row), replacement, sources };
+      const finding = { ...(codeOwned || row), ...(prepared.request.original && !formal ? {group:row.group} : {}), replacement, sources };
       seen.set(row.nodeId, finding);
       findings.push(finding);
     }
@@ -581,11 +619,17 @@ function validateResult(result, prepared) {
         check.operation_ids.every(id => safeOperations.has(id)));
   }
   const issueNodes = new Set(findings.filter(finding => ['error', 'warning'].includes(finding.priority)).map(finding => finding.nodeId));
-  return { skillId: ID, skillVersion: prepared.version, releaseId: prepared.releaseId,
+  const output = { skillId: ID, skillVersion: prepared.version, releaseId: prepared.releaseId,
     ...(prepared.excludedTextCount ? { excludedTextCount: prepared.excludedTextCount } : {}),
     ...(prepared.unresolvedExclusionCount ? { unresolvedExclusionCount: prepared.unresolvedExclusionCount } : {}),
     unverifiedTexts: (prepared.unverifiedTexts || []).filter(row => !issueNodes.has(row.nodeId)),
     coverageGaps, findings };
+  return prepared.request.original ? require('../editorial/ux-writer').decorate(output,result,prepared,resolveRuleId,rejectedSourceNodes) : output;
 }
 
-module.exports = { ID, REPORT_KIND, PACKAGE_SCHEMA, EXECUTOR, ROUTES, GLOSSARY, RULES, ROLE_MAPPING, EXCLUSIONS, BASE, SCHEMA, prepare, buildInvocation, buildPrompt, validateCapture, validateResult, roleOf, replacementChecker };
+async function finalizeResult(result,prepared) {
+  if(prepared.request.original) result=await require('../editorial/ux-writer').verifyReplacements(result,prepared);
+  return validateResult(result,prepared);
+}
+
+module.exports = { finalizeResult, ID, REPORT_KIND, PACKAGE_SCHEMA, EXECUTOR, ROUTES, GLOSSARY, RULES, ROLE_MAPPING, EXCLUSIONS, BASE, SCHEMA, prepare, buildInvocation, buildPrompt, validateCapture, validateResult, roleOf, replacementChecker };
