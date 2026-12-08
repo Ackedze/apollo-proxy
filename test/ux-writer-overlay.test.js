@@ -11,6 +11,7 @@ function report(){return{facts:{scopes:[{nodeId:'11:1',name:'Модалка',ove
  {node:{id:'31:3',name:'Описание',path:'Normal/Description'},scopeNodeId:'11:2',text:'Материал',effectiveOpacity:1,ancestors:[],x:4,y:7},
  ]}};}
 function model(request){const data=JSON.parse(request.input);return{roles:data.texts.map(row=>({nodeId:row.node,role:row.node==='31:1'?'button':'description'})),
+ platforms:data.scopes.map(row=>({scopeNodeId:row.nodeId,platform:'ab'})),imageRequests:[],positionRoles:[],resources:data.scopes.map(row=>({scopeNodeId:row.nodeId,paths:['references/default.md']})),
  ...(request.images?.length?{overlayVisibility:data.texts.filter(row=>data.scopes.find(s=>s.nodeId===row.scopeNodeId).overlay).map(row=>({nodeId:row.node,visibility:row.node==='31:2'?'dimmed':'foreground'}))}:{})};}
 function spy(t){const check=E.check,calls=[];E.check=async(p,payload,options)=>{calls.push(structuredClone(payload));return check(p,payload,options);};t.after(()=>{E.check=check;});return calls;}
 

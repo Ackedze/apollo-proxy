@@ -14,6 +14,7 @@ struct ProxyHealthSnapshot: Sendable {
     struct OpenRouterApproval: Sendable {
         enum Contents: Sendable {
             case textReview(texts: Int)
+            case uxWriter(texts: Int)
             case taskPassport(screens: Int)
             case editorialReview(screens: Int, previous: Int)
         }
@@ -49,6 +50,10 @@ struct ProxyHealthSnapshot: Sendable {
                let screens = approval["reviewScreens"] as? Int, screens > 0,
                let previous = approval["previous"] as? Int, (0...60).contains(previous) {
                 return OpenRouterApproval(runId: runId, contents: .editorialReview(screens: screens, previous: previous))
+            }
+            if approval["kind"] as? String == "ux-writer",
+               let texts = approval["texts"] as? Int, texts > 0 {
+                return OpenRouterApproval(runId: runId, contents: .uxWriter(texts: texts))
             }
             if approval["kind"] == nil, let texts = approval["texts"] as? Int, texts > 0 {
                 return OpenRouterApproval(runId: runId, contents: .textReview(texts: texts))

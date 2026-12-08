@@ -36,6 +36,18 @@ let release163=prefix+"apollo/proxy-releases/1.4.63/data-packages/current.json"
 let release164=prefix+"apollo/proxy-releases/1.4.64/data-packages/current.json"
 let release167=prefix+"apollo/proxy-releases/1.4.67/data-packages/current.json"
 let release172=prefix+"apollo/proxy-releases/1.4.72/data-packages/current.json"
+let release173=prefix+"apollo/proxy-releases/1.4.73/data-packages/current.json"
+let release174=prefix+"apollo/proxy-releases/1.4.74/data-packages/current.json"
+let release175=prefix+"apollo/proxy-releases/1.4.75/data-packages/current.json"
+precondition(DataChannelMigration.replacement(configured:release174,bundled:release175,previousRuntimeIDs:[]) == release175)
+precondition(DataChannelMigration.replacement(configured:release175,bundled:release175,previousRuntimeIDs:[]) == nil)
+precondition(DataChannelMigration.replacement(configured:prefix+"apollo/proxy-releases/1.4.74-custom/data-packages/current.json",bundled:release175,previousRuntimeIDs:[]) == nil)
+precondition(DataChannelMigration.replacement(configured:release173,bundled:release174,previousRuntimeIDs:[]) == release174)
+precondition(DataChannelMigration.replacement(configured:release174,bundled:release174,previousRuntimeIDs:[]) == nil)
+precondition(DataChannelMigration.replacement(configured:prefix+"apollo/proxy-releases/1.4.73-custom/data-packages/current.json",bundled:release174,previousRuntimeIDs:[]) == nil)
+precondition(DataChannelMigration.replacement(configured:release172,bundled:release173,previousRuntimeIDs:[]) == release173)
+precondition(DataChannelMigration.replacement(configured:release173,bundled:release173,previousRuntimeIDs:[]) == nil)
+precondition(DataChannelMigration.replacement(configured:prefix+"apollo/proxy-releases/1.4.72-custom/data-packages/current.json",bundled:release173,previousRuntimeIDs:[]) == nil)
 precondition(DataChannelMigration.replacement(configured:release167,bundled:release172,previousRuntimeIDs:[]) == release172)
 precondition(DataChannelMigration.replacement(configured:release167,bundled:release167,previousRuntimeIDs:[]) == nil)
 precondition(DataChannelMigration.replacement(configured:prefix+"apollo/proxy-releases/1.4.67-custom/data-packages/current.json",bundled:release172,previousRuntimeIDs:[]) == nil)
@@ -77,4 +89,28 @@ FileHandle.standardOutput.write(try JSONSerialization.data(withJSONObject: resul
   execFileSync('/usr/bin/swiftc', ['-module-cache-path', path.join(temporary, 'module-cache'), source, main, '-o', binary], { timeout: 20000 });
   assert.deepEqual(JSON.parse(execFileSync(binary, { encoding: 'utf8' })),
     [bundled, 'NO_MIGRATION', 'NO_MIGRATION', 'NO_MIGRATION', 'NO_MIGRATION', bundled, bundled]);
+});
+
+test('native UX Writer consent covers texts and required screenshots and refuses unknown/malformed reviews', {skip:process.platform!=='darwin',timeout:30000},t=>{
+ const temporary=fs.mkdtempSync(path.join(os.tmpdir(),'ux-writer-native-consent-'));t.after(()=>fs.rmSync(temporary,{recursive:true,force:true}));
+ const source=path.resolve(__dirname,'../macos-app/Sources/ApolloProxyControl'),main=path.join(temporary,'main.swift'),binary=path.join(temporary,'consent-test');
+ fs.writeFileSync(main,`import Foundation
+let run="run_12345678-1234-4234-8234-123456789abc"
+func read(_ review:[String:Any])->ProxyHealthSnapshot.OpenRouterApproval? {
+ let health:[String:Any] = ["ok":true,"proxy":["name":"apollo-proxy"],"openRouterApproval":review]
+ return ProxyHealthSnapshot.decode(try! JSONSerialization.data(withJSONObject:health),statusCode:200)?.openRouterApproval
+}
+guard let own=read(["kind":"ux-writer","runId":run,"texts":82]) else { fatalError("own approval missing") }
+if case .uxWriter(let texts)=own.contents { precondition(texts==82) } else { fatalError("wrong approval kind") }
+precondition(read(["kind":"unknown","runId":run,"texts":82])==nil)
+precondition(read(["kind":"ux-writer","runId":"bad","texts":82])==nil)
+precondition(read(["kind":"ux-writer","runId":run,"texts":0])==nil)
+precondition(read(["kind":"ux-writer","runId":run,"texts":"82"])==nil)
+precondition(read(["runId":run,"texts":82]) != nil)
+precondition(read(["kind":"task-passport","runId":run,"screens":2]) != nil)
+precondition(read(["kind":"text-reviewer","runId":run,"reviewScreens":2,"previous":0]) != nil)
+print("native UX consent PASS")
+`);
+ execFileSync('/usr/bin/swiftc',['-module-cache-path',path.join(temporary,'module-cache'),path.join(source,'ProxyHealthSnapshot.swift'),main,'-o',binary],{timeout:20000});assert.match(execFileSync(binary,{encoding:'utf8'}),/native UX consent PASS/);
+ const caption=fs.readFileSync(path.join(source,'main.swift'),'utf8');assert(caption.includes('Отправить материалы проверки текстов в OpenRouter?'));assert(caption.includes('необходимые для проверки снимки этих экранов'));assert(caption.includes('case .textReview(let texts):'));
 });

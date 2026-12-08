@@ -11,7 +11,7 @@ const rkeys=['schemaVersion','originalRevision','collectorSha256','capture','ima
 
 test('all three actual profiles retain exact original documents and admitted code',()=>{
  for(const p of Object.values(profiles)){assert(p.original);p.assertCurrent();assert(p.documents.get('SKILL.md').length);}
- assert.equal(profiles['task-passport-original'].version,'0.6.0');assert.equal(profiles['text-reviewer-original'].version,'0.5.0');
+ assert.equal(profiles['task-passport-original'].version,'0.7.0');assert.equal(profiles['text-reviewer-original'].version,'0.5.0');
 });
 
 test('Reviewer passes original names/texts beyond old 240/4000 caps without truncating capture',()=>{
@@ -53,8 +53,8 @@ const info=()=>({nodeId:'31:1',priority:'info',category:'Гигиена маке
 test('UX Writer accepts absent no-change text and an exact original SKILL citation',()=>{
  const input={findings:[info()],screenFindings:[]},before=JSON.stringify(input),out=ux.validateResult(input,prepared());
  assert.equal(JSON.stringify(input),before);assert.equal(out.findings[0].replacement,null);assert.equal(out.findings[0].bulkApplicable,false);assert.equal(out.findings[0].sources[0].path,'SKILL.md');
- const noGroup=info();delete noGroup.group;assert.throws(()=>ux.validateResult({findings:[noGroup]},prepared()),e=>e.details.reason==='missing-primary-group');
- const falseSource=info();falseSource.sources[0].ruleId='NONEXISTENT_RULE';assert.throws(()=>ux.validateResult({findings:[falseSource]},prepared()),e=>e.details.reason==='unverified-sources');
+ const noGroup=info();delete noGroup.group;const partial=ux.validateResult({findings:[noGroup]},prepared());assert.equal(partial.findings.length,1);assert.equal(partial.findings[0].primaryGroup,null);assert.equal(partial.coverage.status,'partial');
+ const falseSource=info();falseSource.sources[0].path='UNKNOWN_FILE.md';assert.throws(()=>ux.validateResult({findings:[falseSource]},prepared()),e=>e.details.reason==='unverified-sources');
 });
 
 test('UX Writer screen observations permit null replacement and remain read-only/scoped',()=>{
@@ -63,10 +63,10 @@ test('UX Writer screen observations permit null replacement and remain read-only
  for(const bad of [{...row,replacement:'Новый текст'},{...row,scopeNodeId:'foreign'}])assert.throws(()=>ux.validateResult({findings:[],screenFindings:[bad]},prepared()),{code:'UX_WRITER_RESPONSE_INVALID'});
 });
 
-test('UX Writer default resource follows original fallback and actual checker retains all layers',async()=>{
+test('UX Writer uses the agent material selection and actual checker retains all layers',async()=>{
  const p=profiles['ux-writer-v2'],report={facts:{scopes:[{nodeId:'11:1',name:'Экран',width:800,overlay:false}],texts:['Кнопка','Описание'].map((name,i)=>({node:{id:'31:'+i,name,path:'Экран/'+name},scopeNodeId:'11:1',text:'Материал',effectiveOpacity:1,ancestors:[{name:'Button',nodeId:'untyped-parent'}],owner:null}))}};
  for(const roles of [['button','description'],['description','description']]){
-  const x=await uxOriginal.prepare(report,'desktop',p,async()=>({roles:roles.map((role,i)=>({nodeId:'31:'+i,role}))}));
+  const x=await uxOriginal.prepare(report,'desktop',p,async({input})=>{const data=JSON.parse(input),file=roles.includes('button')?'roles/button.md':'references/default.md';assert(data.availablePaths.includes(file));return {roles:roles.map((role,i)=>({nodeId:'31:'+i,role})),platforms:[{scopeNodeId:'11:1',platform:'ab'}],imageRequests:[],positionRoles:[],resources:[{scopeNodeId:'11:1',paths:[file]}]};});
   assert.equal(x.request.sources.some(s=>s.path==='references/default.md'),!roles.includes('button'));assert.equal(x.request.texts.length,2);assert.equal(x.request.codeStatus,'run');p.assertCurrent();
  }
 });

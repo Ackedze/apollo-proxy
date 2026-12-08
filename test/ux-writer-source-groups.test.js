@@ -21,6 +21,27 @@ function model(p,extra={}) {
   return {nodeId:'a',priority:'warning',category:'Типографика',message:check.write,replacement:check.fixed_text,
     group:'Неразрывные пробелы',sources:[{path:'scripts/check.py',ruleId:check.rule}],...extra};
 }
+test('main schema restricts only exact current node/screen identities and leaves its source unchanged',()=>{
+ const fs=require('node:fs'),path=require('node:path'),p=prepared();p.schema=path.join(__dirname,'../src/skills/editorial/ux-result.schema.json');
+ const before=fs.readFileSync(p.schema,'utf8');p.request.texts=[{node:'I12:41;37:53'},{node:'I12:42;37:53'}];
+ const schema=ux.resultSchema(p),ids=schema.properties.findings.items.properties.nodeId.enum;
+ assert(ids.includes('I12:41;37:53'));assert(!ids.includes('I12:37;37:53'));assert(!ids.includes('I99:41;37:53'));
+ // Membership cannot determine whether the finding belongs to another valid layer.
+ assert(ids.includes('I12:42;37:53'));
+ assert.deepEqual(schema.properties.screenFindings.items.properties.scopeNodeId.enum,['scope']);
+ assert.equal(fs.readFileSync(p.schema,'utf8'),before);
+ const second=ux.resultSchema({...p,request:{...p.request,texts:[{node:'other'}],scopes:[{nodeId:'another'}]}});assert.deepEqual(ids,['I12:41;37:53','I12:42;37:53']);assert.deepEqual(second.properties.findings.items.properties.nodeId.enum,['other']);
+ const empty=ux.resultSchema({...p,request:{...p.request,texts:[],scopes:[]}});assert.equal(empty.properties.findings.maxItems,0);assert.equal(empty.properties.screenFindings.maxItems,0);
+ p.request.original=false;assert.deepEqual(ux.resultSchema(p),JSON.parse(before));
+});
+test('unbound final ID remains partial and diagnostic evidence does not remap it by a matching suffix',()=>{
+ const p=prepared(),d=require('../src/skills/editorial/run-diagnostics'),view=d.create('ux-writer-v2');
+ const raw={findings:[model(p),model(p,{nodeId:'I12:37;37:53'})],screenFindings:[]};
+ d.finalNodeBinding(view,raw,p.request);const output=ux.validateResult(raw,p);
+ assert.equal(output.findings.length,1);assert.equal(output.findings[0].nodeId,'a');assert.equal(output.coverage.status,'partial');
+ assert.deepEqual(view.finalNodeBindings[0].rejected,[{findingNumber:2,nodeId:'I12:37;37:53',reason:'not-in-current-screen-input'}]);
+ const reader=require('../../../projects/Apollo/src/skills/shared/editorial-diagnostics');assert.deepEqual(reader.readEditorialRunDetails({editorialDiagnostics:view},'ux-writer-v2').editorialDiagnostics.finalNodeBindings,view.finalNodeBindings);
+});
 function result(p,findings) {return ux.validateResult({findings,screenFindings:[]},p);}
 
 function amountConflict(p,extra={}) {
@@ -48,14 +69,12 @@ test('a deferred original conflict keeps independent formal findings available',
   assert.equal(out.findings.find(f=>f.nodeId==='a').replacement,null);
   const independent=out.findings.find(f=>f.nodeId==='b');assert.equal(independent.priority,'warning');assert.equal(independent.replacement,'Для\u00a0кого');
 });
-test('an ungrounded conflict cannot suppress a formal finding',()=>{
-  const p=prepared(),row=amountConflict(p);row.sources[1].ruleId='invented-rule';
-  const out=result(p,[row]);assert.equal(out.findings[0].priority,'warning');assert.equal(out.findings[0].replacement,'25\u202f000');
-  assert.equal(out.coverage.status,'partial');assert.equal(out.findings[0].primaryGroup,null);
+test('editorial source interpretation remains with the agent; Proxy verifies file ownership only',()=>{
+ const p=prepared(),row=amountConflict(p);row.sources[1].ruleId='Rule 1';
+ const out=result(p,[row]);assert.equal(out.findings[0].priority,'info');assert.equal(out.findings[0].replacement,null);assert.equal(out.coverage.status,'complete');
 });
-test('a pure code echo cannot turn a confirmed autofix into informational no-op',()=>{
-  const p=prepared(),out=result(p,[model(p,{priority:'info',replacement:null})]);
-  assert.equal(out.findings[0].priority,'warning');assert.equal(out.findings[0].replacement,'Для\u00a0кого');
+test('Proxy does not replace the original executor informational decision with a formal edit',()=>{
+ const p=prepared(),out=result(p,[model(p,{priority:'info',replacement:null})]);assert.equal(out.findings[0].priority,'info');assert.equal(out.findings[0].replacement,null);
 });
 test('a duplicate informational row cannot override an already accepted executor decision',()=>{
   const p=prepared(),conflict=amountConflict(p),first=model(p),out=result(p,[first,conflict]);
@@ -109,20 +128,12 @@ test('additional mechanical operation does not split a supplied primary group or
   assert.deepEqual(out.findings.map(row=>row.replacement),['Для\u00a0кого','Для\u00a0клиента']);
   assert.deepEqual(out.coverageGaps,[]);
 });
-test('merging hygiene preserves the full proposal, highest priority, primary group and both sources',()=>{
-  const p=prepared();p.request.checks.hygiene.push({node:'a',rule:'гигиена/роль',severity:'ℹ️',type:'Гигиена макета',text:'Для кого',write:'Уточнить роль'});
-  const out=result(p,[model(p,{sources:[{path:'scripts/check.py',ruleId:'гайд/автоисправления'},{path:'scripts/check.py',ruleId:'гигиена/роль'}]})]);
-  const row=out.findings[0];assert.equal(out.findings.length,1);assert.equal(row.priority,'warning');
-  assert.equal(row.primaryGroup.label,'Неразрывные пробелы');assert.equal(row.replacement,'Для\u00a0кого');
-  assert(row.message.includes('Уточнить роль'));assert.equal(row.sources.length,2);
+test('full model row remains unchanged; independent formal hygiene is not appended by Proxy',()=>{
+ const p=prepared();p.request.checks.hygiene.push({node:'a',rule:'гигиена/роль',severity:'ℹ️',type:'Гигиена макета',text:'Для кого',write:'Уточнить роль'});
+ const row=model(p,{sources:[{path:'scripts/check.py',ruleId:'гайд/автоисправления'},{path:'scripts/check.py',ruleId:'гигиена/роль'}]});const out=result(p,[row]);assert.equal(out.findings.length,1);assert.equal(out.findings[0].message,row.message);assert.equal(out.findings[0].replacement,row.replacement);assert.deepEqual(out.findings[0].sources,row.sources);
 });
-test('rejected Markdown citation does not become accepted provenance or a fabricated group',()=>{
-  const p=prepared(),out=result(p,[model(p,{sources:[{path:'references/guide.md',ruleId:'гайд/автоисправления'}]})]);
-  assert.equal(out.findings.length,1);assert.equal(out.findings[0].primaryGroup,null);
-  assert.deepEqual(out.findings[0].sources,[{path:'scripts/check.py',ruleId:'гайд/автоисправления'}]);
-  assert.equal(out.coverage.status,'partial');assert(out.coverageGaps.includes('Замечаний без подтверждённой ссылки на правило: 1.'));
-  assert(out.coverageGaps.includes('Группа для слоя a не подтверждена: строка с источником правила отклонена.'));
-  assert(!out.coverageGaps.some(text=>text.includes('Исполнитель не передал')));
+test('original section-number citation and unique basename are accepted without substring semantics',()=>{
+ const p=prepared(),row=model(p,{sources:[{path:'rules.md',ruleId:'§12'}]});const out=result(p,[row]);assert.equal(out.coverage.status,'complete');assert.deepEqual(out.findings[0].sources,[{path:'references/rules.md',ruleId:'§12'}]);assert.equal(out.findings[0].primaryGroup.label,row.group);
 });
 test('no model row keeps the formal finding but reports an actually missing primary group',()=>{
   const out=result(prepared(),[]);
@@ -146,9 +157,8 @@ test('a contextual finding without any grounded source still fails when no forma
   const p=prepared(),row=model(p,{sources:[{path:'unknown.md',ruleId:'Unknown'}]});p.request.checks.findings=[];
   assert.throws(()=>result(p,[row]),e=>e.code==='UX_WRITER_RESPONSE_INVALID'&&e.details.reason==='unverified-sources');
 });
-test('a genuinely missing group on a model row is not invented by the adapter',()=>{
-  const p=prepared(),row=model(p);delete row.group;
-  assert.throws(()=>result(p,[row]),e=>e.code==='UX_WRITER_RESPONSE_INVALID'&&e.details.reason==='missing-primary-group');
+test('a missing UI group is not invented and does not erase the layer finding',()=>{
+ const p=prepared(),row=model(p);delete row.group;const out=result(p,[row]);assert.equal(out.findings.length,1);assert.equal(out.findings[0].primaryGroup,null);assert.equal(out.coverage.status,'partial');
 });
 test('contextual contribution remains individual even when the final text matches a mechanical fix',()=>{
   const p=prepared(),out=result(p,[model(p,{sources:[{path:'references/rules.md',ruleId:'Контекст'}]})]);
@@ -159,4 +169,15 @@ test('legacy result shape and mechanical evidence are unaffected',()=>{
   const out=result(p,[]);assert.equal(out.findings.length,1);assert.equal(out.findings[0].replacement,'Для\u00a0кого');
   assert.equal(out.findings[0].bulkApplicable,true);assert(!Object.hasOwn(out.findings[0],'primaryGroup'));
   assert(!Object.hasOwn(out,'screenFindings'));assert(!Object.hasOwn(out,'coverage'));
+});
+
+test('finalize does not rerun checker or rewrite the executor full replacement',async()=>{
+ const p=prepared(),row=model(p,{replacement:'Раз в месяц'});p.originalProfile={assertCurrent(){assert.fail('unexpected checker rerun');}};
+ const out=await ux.finalizeResult({findings:[row],screenFindings:[]},p);assert.equal(out.findings[0].replacement,'Раз в месяц');
+});
+
+test('screen finding accepts the same original basename and section citation as a layer finding',()=>{
+ const p=prepared();p.request.checks.findings=[];
+ const row={scopeNodeId:'scope',priority:'info',category:'Редполитика',message:'Одна сущность названа по-разному.',group:'Согласованность экрана',sources:[{path:'rules.md',ruleId:'§3'}]};
+ const out=ux.validateResult({findings:[],screenFindings:[row]},p);assert.equal(out.screenFindings.length,1);assert.equal(out.coverage.status,'complete');assert.deepEqual(out.screenFindings[0].sources,[{path:'references/rules.md',ruleId:'§3'}]);
 });

@@ -1854,6 +1854,9 @@ final class ProxyManager: NSObject {
             case .textReview(let texts):
                 alert.messageText = "Отправить тексты в OpenRouter?"
                 alert.informativeText = "В запрос войдут тексты выделенных слоёв (\(texts)) и редакционные правила. Запрос может расходовать баланс OpenRouter."
+            case .uxWriter:
+                alert.messageText = "Отправить материалы проверки текстов в OpenRouter?"
+                alert.informativeText = "В запрос войдут видимые тексты выбранных экранов, необходимые для проверки снимки этих экранов и редакционные правила. Запрос может расходовать баланс OpenRouter."
             case .taskPassport(let screens):
                 alert.messageText = "Отправить данные паспорта задачи в OpenRouter?"
                 alert.informativeText = "В запрос войдут данные видимых экранов (\(screens)), связи флоу, правила составления паспорта и бриф, если он заполнен. Запрос может расходовать баланс OpenRouter."

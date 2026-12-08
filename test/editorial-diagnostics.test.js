@@ -14,6 +14,22 @@ test('role observer never invents a role attempt before consent and records vali
  const view=d.create('ux-writer-v2'),observe=d.roleObserver(view);observe({status:'prepared',skillVersion:'2.0.10',releaseId:'a'.repeat(64),text:'private'});assert.equal(view.skillVersion,'2.0.10');assert.equal(view.steps.length,0);d.step(view,'approval');observe({status:'failed',code:'OPENROUTER_APPROVAL_REQUIRED'});assert(!view.steps.some(v=>v.phase==='role_assignment'));
  d.step(view,'approval','completed');d.step(view,'role_assignment');observe({status:'failed',code:'UX_WRITER_RESPONSE_INVALID',reason:'role-assignment-count',nodeId:'private-node'});d.finish(view,'failed',{error:{code:'UX_WRITER_RESPONSE_INVALID'}});assert.deepEqual(view.failure,{code:'UX_WRITER_RESPONSE_INVALID',reason:'role-assignment-count'});assert(!JSON.stringify(view).includes('private'));
 });
+test('role response history starts only after consent, retains retries and labels dropped attempts',()=>{
+ const view=d.create('ux-writer-v2'),observe=d.roleObserver(view),attempt={scopeNodeIds:['s1'],inputTexts:1,contextTexts:0,imageCount:0,received:{roles:{state:'array',count:1,rows:[{nodeId:'n1',role:''}]}}};
+ observe({status:'response',attempt});assert.equal(view.roleAttempts,undefined);
+ d.step(view,'role_assignment');
+ for(let i=0;i<33;i++){
+  observe({status:'prepared'});observe({status:'response',attempt});observe({status:'completed',accepted:{roles:[{nodeId:'n1',role:''}]},rejected:[],rejectedCount:0});
+ }
+ assert.equal(view.roleAttempts.length,32);assert.equal(view.roleAttemptsDropped,1);assert.equal(view.roleAttempts[0].attempt,2);assert.equal(view.roleAttempts.at(-1).attempt,33);
+ observe({status:'prepared'});observe({status:'failed',code:'OPENROUTER_APPROVAL_REQUIRED'});assert.equal(view.roleAttempts.at(-1).status,'completed');
+});
+test('final node membership is recorded before malformed output validation without copying arbitrary strings',()=>{
+ const view=d.create('ux-writer-v2'),request={original:true,texts:[{node:'1:1'}],scopes:[{nodeId:'2:2'}]};
+ for(const raw of [{},{findings:'private-value'},{findings:[{nodeId:'private-value'},{nodeId:'1:1'}]}])d.finalNodeBinding(view,raw,request);
+ assert.deepEqual(view.finalNodeBindings.map(x=>x.responseState),['missing','invalid','array']);assert.equal(view.finalNodeBindings[2].inScopeFindingCount,1);
+ assert.deepEqual(view.finalNodeBindings[2].rejected,[{findingNumber:1,reason:'invalid-node-id-format'}]);assert(!JSON.stringify(view).includes('private-value'));
+});
 test('one actual primary counts before/after and verification does not emit its observer',()=>{
  const view=d.create('ux-writer-v2'),counts={attempts:0,completed:0,inputTexts:0},observe=d.checkObserver(counts,view);
  for(const inputTexts of [-1,1.5,'15',Infinity,Number.MAX_SAFE_INTEGER+1])observe({status:'started',inputTexts});assert.deepEqual(counts,{attempts:0,completed:0,inputTexts:0});

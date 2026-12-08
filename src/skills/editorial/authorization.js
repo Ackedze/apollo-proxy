@@ -8,6 +8,7 @@ const REPOSITORY='https://github.com/nkichigin/figma-skills';
 const PROFILES={
   'task-passport-original':{skill:'task-passport',executor:'apollo.task-passport',profile:'passport-v3',compatibleProfiles:['passport-v3','passport-v4'],code:['scripts/build_flow.py','scripts/collect_flow.js','scripts/render_passport.js']},
   'text-reviewer-original':{skill:'text-reviewer',executor:'apollo.text-reviewer',profile:'reviewer-v3',code:['scripts/check.py','scripts/collect_review.js','scripts/render_review.js']},
+  'text-reviewer-visual':{skill:'text-reviewer',executor:'apollo.text-reviewer',profile:'reviewer-visual-v1',code:['scripts/check.py','scripts/collect_review.js','scripts/render_review.js','scripts/visual_review_input.js']},
   'ux-writer-v2':{skill:'ux-writer',executor:'apollo.ux-writer',profile:'ux-writer-standard',code:['scripts/build_data.py','scripts/build_patterns.py','scripts/check.py','scripts/collect_texts.js']},
 };
 const fail=()=>{throw Object.assign(Error('EDITORIAL_AUTHORIZATION_INVALID'),{code:'EDITORIAL_AUTHORIZATION_INVALID'});};

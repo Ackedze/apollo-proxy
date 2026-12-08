@@ -14,172 +14,101 @@ function profile(t){
 }
 const scope=(id,width=800,overlay=false)=>({nodeId:id,name:id,overlay,width});
 const fact=(id,scopeId,component='Amount')=>({node:{id,name:'Caption',path:'Frame/Caption'},scopeNodeId:scopeId,text:'Для кого',effectiveOpacity:1,ancestors:[],owner:{componentName:component,name:'User instance name'},x:20,y:20});
-function roles(rows,scopes,platforms,empty=[],requests=[],keyLayers=requests){return{roles:rows.map(t=>({nodeId:t.node,role:empty.includes(t.node)?'':'caption',keyLayer:keyLayers.includes(t.node),roleBasis:empty.includes(t.node)?'unresolved':'component',roleEvidence:empty.includes(t.node)?'Компонент и имя не определяют назначение текста.':'Подпись в переданном компоненте.',keyLayerReason:keyLayers.includes(t.node)?'Текст определяет действие в сценарии экрана.':'Вспомогательная подпись к основному содержимому.'})),platforms:scopes.map(s=>({scopeNodeId:s.nodeId,platform:platforms[s.nodeId]||'unknown'})),imageRequests:requests};}
-
+function roles(rows,scopes,platforms={},empty=[],images=[]){return {roles:rows.map(t=>({nodeId:t.node,role:empty.includes(t.node)?'':'caption'})),platforms:scopes.map(s=>({scopeNodeId:s.nodeId,platform:platforms[s.nodeId]||'ab'})),imageRequests:images,positionRoles:[],resources:scopes.map(s=>({scopeNodeId:s.nodeId,paths:['references/default.md']}))};}
 const productCell=(id,text)=>({...fact(id,'s1','ProductCell'),node:{id,name:'Label',path:'Screen/[D] SideMenu/Cells/ProductCell/Content/Label'},text,ancestors:[{nodeId:'menu',name:'[D] SideMenu',componentName:'[D] SideMenu'},{nodeId:'cell-'+id,name:'ProductCell',componentName:'ProductCell'}]});
-test('unexplained ProductCell empty/non-key answer cannot silently finish role assignment',async t=>{
-  const p=profile(t),scopes=[scope('s1')],texts=[productCell('n1','Все сервисы')];let checks=0;
-  await assert.rejects(original.prepare({facts:{scopes,texts}},'desktop',p,async()=>({roles:[{nodeId:'n1',role:'',keyLayer:false}],platforms:[{scopeNodeId:'s1',platform:'ab'}],imageRequests:[]}),{onCheck:e=>{if(e.status==='started')checks++;}}),{code:'UX_WRITER_RESPONSE_INVALID'});
-  assert.equal(checks,0);
+function diagnostics(){const d=require('../src/skills/editorial/run-diagnostics'),view=d.create('ux-writer-v2');d.step(view,'role_assignment');return {view,onRoles:d.roleObserver(view)};}
+for(const mode of ['empty','missing','invalid','malformed'])test('role response diagnostics distinguish '+mode+' without changing the agent contract',async t=>{
+ const p=profile(t),scopes=[scope('s1')],diag=diagnostics();
+ const run=()=>original.prepare(input(scopes,[fact('n1','s1')]),'desktop',p,async request=>{
+  assert.deepEqual(request.schema.properties.roles.items.required,['nodeId','role']);
+  if(mode==='malformed')return {roles:'secret-value',imageRequests:[]};
+  const r=roles(JSON.parse(request.input).texts,scopes,{},['n1']);
+  if(mode==='missing')delete r.imageRequests;if(mode==='invalid')r.imageRequests='secret-value';return r;
+ },{onRoles:diag.onRoles,nativeRead:async()=>assert.fail('No image was requested')});
+ if(mode==='malformed')await assert.rejects(run(),{code:'UX_WRITER_RESPONSE_INVALID'});else await run();
+ const [a]=diag.view.roleAttempts;assert.equal(a.attempt,1);assert.equal(a.received.imageRequests.state,mode==='missing'?'missing':mode==='invalid'?'invalid':'array');
+ if(mode==='empty'){assert.deepEqual(a.received.roles.rows,[{nodeId:'n1',role:''}]);assert.deepEqual(a.accepted.roles,a.received.roles.rows);assert.deepEqual(a.accepted.missingRoleNodeIds,[]);}
+ if(mode==='malformed'){assert.equal(a.received.roles.state,'invalid');assert.equal(a.status,'failed');assert(a.rejected.some(r=>r.reason==='FIELD_NOT_ARRAY'));}
+ assert(!JSON.stringify(diag.view).includes('secret-value'));
 });
-
-test('ProductCell keeps SideMenu evidence, requests one PNG and resolves navigation before the real checker',async t=>{
-  const p=profile(t),scopes=[scope('s1')],texts=[productCell('n1','Все сервисы'),productCell('n2','Альфа-Выгодно')];let calls=0,reads=0,checks=0;
-  const prepared=await original.prepare({facts:{scopes,texts}},'desktop',p,async request=>{
-    calls++;const data=JSON.parse(request.input);assert(data.texts[0].components.some(c=>c.componentName==='[D] SideMenu'));
-    assert.equal(data.sources.find(s=>s.path==='references/layer-roles.md').text,p.documents.get('references/layer-roles.md'));
-    assert(request.prompt.includes('Положение и вид'));assert(request.prompt.includes('keyLayerReason'));
-    const reply=roles(data.texts,scopes,{s1:'ab'},calls===1?['n1']:[],[],['n1']);
-    Object.assign(reply.roles[1],{role:'product_name',roleEvidence:'Название продукта, показанное внутри пункта меню.'});
-    if(calls===1)assert.equal(request.images.length,0);
-    else{assert.equal(request.images[0].url,png);Object.assign(reply.roles[0],{role:'navigation',roleBasis:'position',roleEvidence:'На снимке текст расположен в навигационном меню.'});}
-    return reply;
-  },{nativeRead:async ids=>{reads++;assert.deepEqual(ids,['s1']);return[{scopeNodeId:'s1',status:'available',image:png}];},onCheck:e=>{if(e.status==='started')checks++;}});
-  assert.equal(calls,2);assert.equal(reads,1);assert.equal(checks,1);
-  assert.deepEqual(prepared.request.texts.map(t=>[t.role,t.roleBasis]),[['navigation','position'],['product_name','component']]);
-  assert.equal(prepared.request.texts[0].roleImageRequested,true);assert.equal(prepared.unverifiedTexts.length,0);
-  assert(!prepared.request.checks.hygiene.some(h=>h.rule==='гигиена/роль'));
-  assert(original.buildInvocation(prepared.request).prompt.includes('роль определена по положению'));
+test('role diagnostics retain first and PNG retry responses, safe rejections and selected source bytes through Apollo reader',async t=>{
+ const p=profile(t),scopes=[scope('s1')],diag=diagnostics();let calls=0;
+ const prepared=await original.prepare(input(scopes,[fact('n1','s1'),fact('n2','s1')]),'desktop',p,async request=>{
+  const d=JSON.parse(request.input),r=roles(d.texts,scopes,{},calls++?[]:['n1'],calls===1?['n1']:[]);
+  if(calls===1){r.roles.push({nodeId:'foreign-secret',role:'button'});r.imageRequests.push('foreign-secret');r.positionRoles=['foreign-secret'];}
+  else{r.roles[0].role='button';r.positionRoles=['n1'];r.resources[0].paths=['button.md','patterns/ab/p_buttons-and-buttons-group.md'];}
+  return r;
+ },{onRoles:diag.onRoles,nativeRead:async()=>[{scopeNodeId:'s1',status:'available',image:png}]});
+ const [first,retry]=diag.view.roleAttempts;assert.equal(first.inputTexts,2);assert.equal(retry.inputTexts,1);assert.equal(retry.contextTexts,1);assert.equal(retry.imageCount,1);
+ assert.deepEqual(first.accepted.imageRequests,['n1']);assert(first.rejected.some(r=>r.field==='imageRequests'&&r.reason==='UNKNOWN_NODE'));assert(first.rejected.some(r=>r.field==='positionRoles'));
+ assert.deepEqual(retry.received.resources.rows[0].paths,['button.md','patterns/ab/p_buttons-and-buttons-group.md']);assert.equal(first.accepted.roles[0].role,'');assert.equal(retry.accepted.roles[0].role,'button');
+ assert.equal(prepared.request.sources.find(s=>s.path==='roles/button.md').text,p.documents.get('roles/button.md'));
+ const reader=require('../../../projects/Apollo/src/skills/shared/editorial-diagnostics');
+ assert.deepEqual(reader.readEditorialRunDetails({editorialDiagnostics:diag.view},'ux-writer-v2').editorialDiagnostics.roleAttempts,diag.view.roleAttempts);
+ assert(!JSON.stringify(diag.view).includes('foreign-secret'));assert(!JSON.stringify(diag.view).includes('data:image/png'));
 });
-
-test('ProductCell navigation can resolve from component context without PNG or changing the role reference',async t=>{
-  const p=profile(t),scopes=[scope('s1')],texts=[productCell('n1','Все сервисы')];
-  const prepared=await original.prepare({facts:{scopes,texts}},'desktop',p,async request=>{const reply=roles(JSON.parse(request.input).texts,scopes,{s1:'ab'},[],[],['n1']);Object.assign(reply.roles[0],{role:'navigation',roleEvidence:'ProductCell находится внутри [D] SideMenu.'});return reply;},{nativeRead:async()=>assert.fail('resolved role needs no PNG')});
-  assert.equal(prepared.request.texts[0].role,'navigation');assert.equal(prepared.request.texts[0].roleEvidence,'ProductCell находится внутри [D] SideMenu.');
+test('diagnostic truncation never rejects a valid repeated source selection',async t=>{
+ const p=profile(t),scopes=[scope('s1')],diag=diagnostics();
+ const prepared=await original.prepare(input(scopes,[fact('n1','s1')]),'desktop',p,async request=>{
+  const r=roles(JSON.parse(request.input).texts,scopes);r.resources[0].paths=Array(65).fill('references/default.md');return r;
+ },{onRoles:diag.onRoles});
+ const a=diag.view.roleAttempts[0];assert.equal(a.received.resources.rows[0].paths.length,64);assert.equal(a.received.resources.rows[0].pathCount,65);assert.equal(a.received.resources.rows[0].truncated,true);
+ assert.deepEqual(a.accepted.resources[0].paths,['references/default.md']);assert.equal(prepared.request.coverageGaps.length,0);
+ const reader=require('../../../projects/Apollo/src/skills/shared/editorial-diagnostics');assert.deepEqual(reader.readEditorialRunDetails({editorialDiagnostics:diag.view},'ux-writer-v2').editorialDiagnostics.roleAttempts,diag.view.roleAttempts);
 });
-
-for(const [name,edit]of [
-  ['platforms',reply=>delete reply.platforms],
-  ['imageRequests',reply=>delete reply.imageRequests],
-  ['keyLayer',reply=>delete reply.roles[0].keyLayer],
-  ['boolean keyLayer',reply=>{reply.roles[0].keyLayer='true';}],
-  ['roleBasis',reply=>delete reply.roles[0].roleBasis],
-  ['roleEvidence',reply=>{reply.roles[0].roleEvidence=' ';}],
-  ['keyLayerReason',reply=>delete reply.roles[0].keyLayerReason],
-  ['unresolved basis with a known role',reply=>{reply.roles[0].roleBasis='unresolved';}],
-])test('standard role stage requires '+name+' before original checker',async t=>{
-  const p=profile(t),scopes=[scope('s1')],texts=[fact('n1','s1')];let checks=0;
-  await assert.rejects(original.prepare({facts:{scopes,texts}},'desktop',p,async request=>{
-    const reply=roles(JSON.parse(request.input).texts,scopes,{s1:'ab'});edit(reply);return reply;
-  },{onCheck:e=>{if(e.status==='started')checks++;}}),{code:'UX_WRITER_RESPONSE_INVALID'});
-  assert.equal(checks,0);
+const input=(scopes,texts)=>({facts:{scopes,texts}});
+for(const component of ['[D] Button','кнопка','OurAction'])test('agent selects original button pattern for '+component+' without host alias gate',async t=>{
+ const p=profile(t),scopes=[scope('s1')],texts=[fact('n1','s1',component)];
+ const prepared=await original.prepare(input(scopes,texts),'desktop',p,async request=>{const d=JSON.parse(request.input);assert.equal(d.sources.find(s=>s.path==='patterns/index.md').text,p.documents.get('patterns/index.md'));assert(d.availablePaths.includes('patterns/ab/p_buttons-and-buttons-group.md'));const r=roles(d.texts,scopes);r.roles[0].role='button';r.resources[0].paths=['roles/button.md','patterns/ab/p_buttons-and-buttons-group.md'];return r;});
+ assert(prepared.request.scopeSources[0].paths.includes('patterns/ab/p_buttons-and-buttons-group.md'));assert.equal(prepared.request.sources.find(s=>s.path==='patterns/ab/p_buttons-and-buttons-group.md').text,p.documents.get('patterns/ab/p_buttons-and-buttons-group.md'));assert.equal(prepared.request.checks.stats.texts,1);
 });
-
-test('key position-only guess still requests PNG; non-key coordinate inference remains allowed',async t=>{
-  for(const keyLayer of [false,true]){
-    const p=profile(t),scopes=[scope('s1')],texts=[productCell('n1','Все сервисы')];let calls=0,reads=0;
-    const prepared=await original.prepare({facts:{scopes,texts}},'desktop',p,async request=>{
-      calls++;const reply=roles(JSON.parse(request.input).texts,scopes,{s1:'ab'},[],[],keyLayer?['n1']:[]);
-      Object.assign(reply.roles[0],{role:'navigation',roleBasis:'position',roleEvidence:request.images.length?'На снимке слева расположено меню.':'Координаты показывают вертикальный список слева.'});return reply;
-    },{nativeRead:async()=>{reads++;return[{scopeNodeId:'s1',status:'available',image:png}];}});
-    assert.equal(calls,keyLayer?2:1);assert.equal(reads,keyLayer?1:0);assert.equal(prepared.request.texts[0].role,'navigation');
-  }
+test('minimal original role record needs no key/evidence explanations; no screenshot without an original request',async t=>{
+ const p=profile(t),scopes=[scope('s1')];const prepared=await original.prepare(input(scopes,[productCell('n1','Все сервисы')]),'desktop',p,async request=>{assert.deepEqual(request.schema.properties.roles.items.required,['nodeId','role']);return roles(JSON.parse(request.input).texts,scopes);},{nativeRead:async()=>assert.fail('no screenshot request')});assert.equal(prepared.unverifiedTexts.length,0);assert.deepEqual(prepared.request.texts.map(t=>t.role),['caption']);
 });
-
-test('unavailable required PNG keeps a key position-only guess visibly partial',async t=>{
-  const p=profile(t),scopes=[scope('s1')],texts=[productCell('n1','Все сервисы')];
-  const prepared=await original.prepare({facts:{scopes,texts}},'desktop',p,async request=>{
-    const reply=roles(JSON.parse(request.input).texts,scopes,{s1:'ab'},[],[],['n1']);
-    Object.assign(reply.roles[0],{role:'navigation',roleBasis:'position',roleEvidence:'Координаты показывают вертикальный список слева.'});return reply;
-  },{nativeRead:async()=>[{scopeNodeId:'s1',status:'unavailable',reason:'Нет снимка'}]});
-  assert.equal(prepared.unverifiedTexts[0].nodeId,'n1');assert.equal(ux.validateResult({findings:[]},prepared).coverage.status,'partial');
+test('ProductCell unknown key asks for PNG, keeps other roles and passes the same image to final analysis',async t=>{
+ const p=profile(t),scopes=[scope('s1')],texts=[productCell('n1','Все сервисы'),productCell('n2','Альфа-Выгодно')];let calls=0,reads=0,checks=0;
+ const prepared=await original.prepare(input(scopes,texts),'desktop',p,async request=>{calls++;const d=JSON.parse(request.input);assert.equal(d.texts[0].component,'ProductCell');assert.equal(d.texts[0].instance,'User instance name');assert.equal(Object.hasOwn(d.texts[0],'components'),false);assert.equal(Object.hasOwn(d.texts[0],'componentPath'),false);
+ const r=roles(d.texts,d.scopes,{},calls===1?['n1']:[],calls===1?['n1']:[]);if(calls===1)r.roles[1].role='product_name';else{assert.deepEqual(d.texts.map(t=>t.node),['n1']);assert.equal(d.contextTexts[0].role,'product_name');assert.equal(request.images[0].url,png);r.roles[0].role='navigation';r.positionRoles=['n1'];}return r;
+ },{nativeRead:async ids=>{reads++;assert.deepEqual(ids,['s1']);return[{scopeNodeId:'s1',status:'available',image:png}];},onCheck:e=>{if(e.status==='started')checks++;}});
+ assert.deepEqual([calls,reads,checks],[2,1,1]);assert.deepEqual(prepared.request.texts.map(t=>t.role),['navigation','product_name']);assert.equal(prepared.request.texts[0].roleBasis,'position');assert.equal(prepared.images[0].url,png);assert(!JSON.stringify(prepared.request).includes('data:image/png'));
 });
-
-test('key role forces one scope PNG despite empty imageRequests and retries only that scope',async t=>{
-  const p=profile(t),scopes=[scope('s1'),scope('s2')],texts=[fact('n1','s1'),fact('n2','s1'),fact('n3','s2')];let calls=0,reads=0,checks=0;
-  const prepared=await original.prepare({facts:{scopes,texts}},'desktop',p,async request=>{
-    calls++;const data=JSON.parse(request.input);
-    if(calls===1){
-      assert(request.schema.required.includes('imageRequests'));
-      return roles(data.texts,scopes,{s1:'ab',s2:'ab'},['n1','n2'],[],['n1','n2']);
-    }
-    assert.deepEqual(data.scopes.map(s=>s.nodeId),['s1']);
-    assert.deepEqual(data.texts.map(t=>t.node),['n1','n2']);
-    assert.equal(request.images[0].url,png);
-    return roles(data.texts,data.scopes,{s1:'ab'});
-  },{nativeRead:async ids=>{reads++;assert.deepEqual(ids,['s1']);return[{scopeNodeId:'s1',status:'available',image:png}];},onCheck:e=>{if(e.status==='started')checks++;}});
-  assert.equal(calls,2);assert.equal(reads,1);assert.equal(checks,1);
-  assert.deepEqual(prepared.request.texts.map(t=>[t.node,t.role]),[['n1','caption'],['n2','caption'],['n3','caption']]);
-  assert(prepared.request.texts.slice(0,2).every(t=>t.roleImageRequested));
-  assert.equal(prepared.unverifiedTexts.length,0);
+for(const count of [2,20])test('PNG retry targets '+count+' of 82 while preserving full context and original checker input',async t=>{
+ const p=profile(t),scopes=[scope('s1')],texts=Array.from({length:82},(_,i)=>({...fact('n'+i,'s1'),text:'Материал '+i})),ids=texts.slice(0,count).map(t=>t.node.id);let calls=0;
+ const prepared=await original.prepare(input(scopes,texts),'desktop',p,async request=>{const d=JSON.parse(request.input);calls++;if(calls===1)return roles(d.texts,d.scopes,{},ids,ids);assert.equal(d.texts.length,count);assert.equal(d.contextTexts.length,82-count);assert.deepEqual([...d.texts,...d.contextTexts].map(t=>t.documentOrder).sort((a,b)=>a-b),Array.from({length:82},(_,i)=>i));assert(d.contextTexts.every(t=>t.role==='caption'));return roles(d.texts,d.scopes);},{nativeRead:async()=>[{scopeNodeId:'s1',status:'available',image:png}]});
+ assert.equal(calls,2);assert.equal(prepared.request.checks.stats.texts,82);assert.equal(prepared.request.texts.length,82);
 });
-
-test('a non-key unknown role stays empty without a blanket screenshot request',async t=>{
-  const p=profile(t),scopes=[scope('s1')],texts=[fact('n1','s1')];
-  const prepared=await original.prepare({facts:{scopes,texts}},'desktop',p,async request=>roles(JSON.parse(request.input).texts,scopes,{s1:'ab'},['n1']),{nativeRead:async()=>assert.fail('non-key role requested screenshot')});
-  assert.equal(prepared.request.texts[0].role,'');assert.equal(prepared.unverifiedTexts.length,0);
-  assert(prepared.request.checks.hygiene.some(row=>row.node==='n1'));
+test('foreign/missing role rows preserve independent assignments with explicit partial evidence',async t=>{
+ const p=profile(t),scopes=[scope('s1')],texts=[fact('n1','s1'),fact('n2','s1')];const prepared=await original.prepare(input(scopes,texts),'desktop',p,async request=>{const r=roles(JSON.parse(request.input).texts,scopes);r.roles[1].nodeId='foreign';return r;});assert.equal(prepared.request.texts[0].role,'caption');assert.equal(prepared.request.texts[1].role,'');assert(prepared.unverifiedTexts.some(t=>t.nodeId==='n2'));assert(prepared.coverageGaps===undefined);assert(prepared.request.coverageGaps.length);assert.equal(prepared.request.checks.stats.texts,2);
 });
-
-test('an unresolved key role with an already available screenshot is partial without another native read',async t=>{
-  const p=profile(t),scopes=[scope('s1',800,true)],texts=[fact('n1','s1')];let checks=0;
-  const prepared=await original.prepare({facts:{scopes,texts,overlayScreens:[{scopeNodeId:'s1',image:png}]}},'desktop',p,async request=>{
-    const reply=roles(JSON.parse(request.input).texts,scopes,{s1:'ab'},['n1'],[],['n1']);
-    reply.overlayVisibility=[{nodeId:'n1',visibility:'foreground'}];return reply;
-  },{nativeRead:async()=>assert.fail('image already available'),onCheck:e=>{if(e.status==='started')checks++;}});
-  assert.equal(checks,1);assert.equal(prepared.request.texts[0].role,'');assert.equal(prepared.unverifiedTexts.length,1);
-  assert.equal(ux.validateResult({findings:[]},prepared).coverage.status,'partial');
+test('retry cannot overwrite a context role with a foreign role or image request',async t=>{
+ const p=profile(t),scopes=[scope('s1')],texts=[fact('n1','s1'),fact('n2','s1')];let calls=0;
+ const prepared=await original.prepare(input(scopes,texts),'desktop',p,async request=>{const d=JSON.parse(request.input);if(++calls===1)return roles(d.texts,scopes,{},['n1'],['n1']);const r=roles(d.texts,scopes);r.roles=[{nodeId:'n2',role:'button'}];r.imageRequests=['n2'];return r;},{nativeRead:async()=>[{scopeNodeId:'s1',status:'available',image:png}]});assert.equal(prepared.request.texts[1].role,'caption');assert.equal(prepared.request.texts[0].role,'');assert(prepared.request.coverageGaps.length);
 });
-
-test('standard overlay role stage requires the declared visibility field before checker',async t=>{
-  const p=profile(t),scopes=[scope('s1',800,true)],texts=[fact('n1','s1')];let checks=0;
-  await assert.rejects(original.prepare({facts:{scopes,texts,overlayScreens:[{scopeNodeId:'s1',image:png}]}},'desktop',p,async request=>roles(JSON.parse(request.input).texts,scopes,{s1:'ab'}),{onCheck:e=>{if(e.status==='started')checks++;}}),{code:'UX_WRITER_RESPONSE_INVALID'});
-  assert.equal(checks,0);
+test('missing material selection is partial and never invokes the old component matcher/default',async t=>{
+ const p=profile(t),scopes=[scope('s1')];const prepared=await original.prepare(input(scopes,[fact('n1','s1','Button')]),'desktop',p,async request=>{const r=roles(JSON.parse(request.input).texts,scopes);delete r.resources;return r;});assert(prepared.request.coverageGaps.some(s=>s.includes('выбор материалов')));assert(!prepared.request.sources.some(s=>s.path.startsWith('roles/')||s.path==='references/default.md'||s.path==='patterns/ab/p_buttons-and-buttons-group.md'));
 });
-
-test('strict overlay response keeps foreground checks and excludes only confirmed dimmed text',async t=>{
-  const p=profile(t),scopes=[scope('s1',800,true)],texts=[fact('n1','s1'),fact('n2','s1')];
-  const prepared=await original.prepare({facts:{scopes,texts,overlayScreens:[{scopeNodeId:'s1',image:png}]}},'desktop',p,async request=>{
-    const reply=roles(JSON.parse(request.input).texts,scopes,{s1:'ab'});
-    reply.overlayVisibility=[{nodeId:'n1',visibility:'foreground'},{nodeId:'n2',visibility:'dimmed'}];return reply;
-  });
-  assert.deepEqual(prepared.request.texts.map(t=>t.node),['n1']);assert.equal(prepared.excludedTextCount,1);
-  assert.equal(prepared.request.checks.stats.texts,1);assert.equal(prepared.unverifiedTexts.length,0);
+test('agent cannot read files outside the admitted original package',async t=>{
+ const p=profile(t),scopes=[scope('s1')];const prepared=await original.prepare(input(scopes,[fact('n1','s1')]),'desktop',p,async request=>{const r=roles(JSON.parse(request.input).texts,scopes);r.resources[0].paths=['../../.env'];return r;});assert(prepared.request.coverageGaps.some(s=>s.includes('вне доступных')));assert(!prepared.request.sources.some(s=>s.path.includes('.env')));
 });
-
-test('cancellation during the key-role PNG read cannot reach the primary checker',async t=>{
-  const p=profile(t),scopes=[scope('s1')],texts=[fact('n1','s1')],controller=new AbortController();let checks=0,calls=0;
-  await assert.rejects(original.prepare({facts:{scopes,texts}},'desktop',p,async request=>{
-    calls++;return roles(JSON.parse(request.input).texts,scopes,{s1:'ab'},['n1'],[],['n1']);
-  },{signal:controller.signal,nativeRead:async()=>{controller.abort();return[{scopeNodeId:'s1',status:'available',image:png}];},onCheck:e=>{if(e.status==='started')checks++;}}),{name:'AbortError'});
-  assert.equal(checks,0);assert.equal(calls,1);
+test('mixed screens use the materials selected by the agent without cross-screen inheritance',async t=>{
+ const p=profile(t),scopes=[scope('s1'),scope('s2',390),scope('s3')],texts=scopes.map((s,i)=>fact('n'+i,s.nodeId));
+ const prepared=await original.prepare(input(scopes,texts),'desktop',p,async request=>{const r=roles(JSON.parse(request.input).texts,scopes,{s1:'ab',s2:'abm',s3:'unknown'});r.resources[0].paths=['patterns/ab/p_amount_component.md'];r.resources[1].paths=['patterns/abm/p_abm_amount_formatting.md'];return r;});
+ assert(prepared.request.scopeSources[0].paths.includes('patterns/ab/p_amount_component.md'));assert(!prepared.request.scopeSources[0].paths.includes('patterns/abm/p_abm_amount_formatting.md'));assert(prepared.request.scopeSources[1].paths.includes('patterns/abm/p_abm_amount_formatting.md'));assert(prepared.request.coverageNotes.some(s=>s.includes('не определена')));
 });
-
-test('an unresolved key cannot disappear from partial coverage by being relabelled non-key after PNG',async t=>{
-  const p=profile(t),scopes=[scope('s1')],texts=[fact('n1','s1')];let calls=0;
-  const prepared=await original.prepare({facts:{scopes,texts}},'desktop',p,async request=>{
-    calls++;return roles(JSON.parse(request.input).texts,scopes,{s1:'ab'},['n1'],[],calls===1?['n1']:[]);
-  },{nativeRead:async()=>[{scopeNodeId:'s1',status:'available',image:png}]});
-  assert.equal(calls,2);assert.equal(prepared.unverifiedTexts.length,1);
-  assert.equal(ux.validateResult({findings:[]},prepared).coverage.status,'partial');
+test('overlay only foreground is checked, dimmed is excluded and unknown remains partial',async t=>{
+ const p=profile(t),scopes=[scope('s1',800,true)],texts=['n1','n2','n3'].map(id=>fact(id,'s1'));const report=input(scopes,texts);report.facts.overlayScreens=[{scopeNodeId:'s1',image:png}];
+ const prepared=await original.prepare(report,'desktop',p,async request=>{const r=roles(JSON.parse(request.input).texts,scopes);r.overlayVisibility=['foreground','dimmed','unknown'].map((visibility,i)=>({nodeId:'n'+(i+1),visibility}));return r;});assert.deepEqual(prepared.request.texts.map(t=>t.node),['n1']);assert.equal(prepared.excludedTextCount,1);assert(prepared.unverifiedTexts.some(t=>t.nodeId==='n3'));assert(prepared.request.coverageNotes.some(s=>s.includes('под оверлеем')));
 });
-test('mixed screens own exact component patterns/default; unknown never inherits picker or other screen resources',async t=>{
-  const p=profile(t),scopes=[scope('s1'),scope('s2',390),scope('s3',500),scope('s4')],texts=scopes.map((s,i)=>fact('n'+i,s.nodeId,i===3?'Amountish':'Amount'));
-  let checks=0;const prepared=await original.prepare({facts:{scopes,texts}},'desktop',p,async request=>{const data=JSON.parse(request.input);return roles(data.texts,scopes,{s1:'ab',s2:'abm',s3:'unknown',s4:'ab'});},{onCheck:e=>{if(e.status==='started')checks++;}});
-  const sources=new Map(prepared.request.scopeSources.map(s=>[s.scopeNodeId,s]));
-  assert(sources.get('s1').paths.includes('patterns/ab/p_amount_component.md'));assert(!sources.get('s1').paths.some(p=>p.startsWith('patterns/abm/')));
-  assert(sources.get('s2').paths.includes('patterns/abm/p_abm_amount_formatting.md'));assert(!sources.get('s2').paths.some(p=>p.startsWith('patterns/ab/')));
-  assert(sources.get('s3').paths.includes('references/default.md'));assert(!sources.get('s3').paths.some(p=>p.startsWith('patterns/')));
-  assert(sources.get('s4').paths.includes('references/default.md'));assert(!sources.get('s4').paths.includes('patterns/ab/p_amount_component.md'));
-  assert(prepared.request.coverageNotes.some(n=>n.includes('Платформа экрана «s3» не определена')));assert.equal(checks,1);assert.equal(prepared.request.checks.stats.texts,4);
-  assert(original.buildInvocation(prepared.request).prompt.includes('scopeSources'));
+test('unavailable overlay PNG is honest partial without claiming any foreground',async t=>{
+ const p=profile(t),scopes=[scope('s1',800,true)];const prepared=await original.prepare(input(scopes,[fact('n1','s1')]),'desktop',p,async()=>assert.fail('no overlay visibility facts'),{nativeRead:async()=>[{scopeNodeId:'s1',status:'unavailable',reason:'image-export: no PNG'}]});assert.equal(prepared.request.texts.length,0);assert.equal(prepared.unverifiedTexts.length,1);assert(prepared.request.coverageGaps.length);
 });
-test('key role uses one requested screenshot and then real checker; ordinary resolved roles request no image',async t=>{
-  const p=profile(t),scopes=[scope('s1')],texts=[fact('n1','s1')];let calls=0,reads=0,checks=0;
-  const prepared=await original.prepare({facts:{scopes,texts}},'desktop',p,async request=>{calls++;const data=JSON.parse(request.input);if(calls===1)return roles(data.texts,scopes,{s1:'ab'},['n1'],['n1']);assert.equal(request.images[0].url,png);return roles(data.texts,scopes,{s1:'ab'});},{nativeRead:async ids=>{reads++;assert.deepEqual(ids,['s1']);return[{scopeNodeId:'s1',status:'available',image:png}];},onCheck:e=>{if(e.status==='started')checks++;}});
-  assert.equal(calls,2);assert.equal(reads,1);assert.equal(checks,1);assert.equal(prepared.request.texts[0].role,'caption');assert.equal(prepared.unverifiedTexts.length,0);
-  await original.prepare({facts:{scopes,texts}},'desktop',p,async request=>roles(JSON.parse(request.input).texts,scopes,{s1:'ab'}),{nativeRead:async()=>{throw Error('unexpected screenshot');}});
+test('missing requested key PNG stays partial while available formal checks survive',async t=>{
+ const p=profile(t),scopes=[scope('s1')];const prepared=await original.prepare(input(scopes,[fact('n1','s1')]),'desktop',p,async request=>roles(JSON.parse(request.input).texts,scopes,{},['n1'],['n1']),{nativeRead:async()=>[{scopeNodeId:'s1',status:'unavailable',reason:'No PNG'}]});assert.equal(prepared.unverifiedTexts[0].nodeId,'n1');assert(prepared.request.checks.findings.length);assert.equal(ux.validateResult({findings:[]},prepared).coverage.status,'partial');
 });
-test('missing screenshot or absent PNG consent preserves available formal checks and honest partial',async t=>{
-  for(const allowImages of [true,false]){
-    const p=profile(t),scopes=[scope('s1')],texts=[fact('n1','s1')];let reads=0;
-    const prepared=await original.prepare({facts:{scopes,texts}},'desktop',p,async request=>roles(JSON.parse(request.input).texts,scopes,{s1:'ab'},['n1'],['n1']),{allowImages,nativeRead:async()=>{reads++;return[{scopeNodeId:'s1',status:'unavailable',reason:'Не удалось прочитать экран'}];}});
-    assert.equal(reads,allowImages?1:0);assert.equal(prepared.request.codeStatus,'run');assert.equal(prepared.unverifiedTexts.length,1);
-    const result=ux.validateResult({findings:[]},prepared);assert.equal(result.coverage.status,'partial');assert(result.findings.length);assert(!result.coverageGaps.some(text=>text.toLowerCase().includes('оверле')));
-  }
+test('unknown non-key role follows original hygiene without an invented image requirement',async t=>{
+ const p=profile(t),scopes=[scope('s1')];const prepared=await original.prepare(input(scopes,[fact('n1','s1')]),'desktop',p,async request=>roles(JSON.parse(request.input).texts,scopes,{},['n1']),{nativeRead:async()=>assert.fail('blanket PNG')});assert.equal(prepared.unverifiedTexts.length,0);assert(prepared.request.checks.hygiene.some(h=>h.rule==='гигиена/роль'));
 });
-test('foreign screen finding is omitted, independent primary finding and individual replacement stay intact',async t=>{
-  const p=profile(t),scopes=[scope('s1')],texts=[fact('n1','s1')];const prepared=await original.prepare({facts:{scopes,texts}},'desktop',p,async request=>roles(JSON.parse(request.input).texts,scopes,{s1:'ab'}));
-  const check=prepared.request.checks.findings[0];const raw={findings:[{nodeId:'n1',priority:'warning',category:check.type,message:check.write,replacement:null,group:'Типографика',sources:[{path:'scripts/check.py',ruleId:check.rule}]}],screenFindings:[{scopeNodeId:'foreign',priority:'info',category:'Редполитика',message:'Неодинаковое название',group:'Редполитика',replacement:null,sources:[{path:'SKILL.md',ruleId:'Алгоритм'}]}]};
-  const result=ux.validateResult(raw,prepared);assert.equal(result.coverage.status,'partial');assert.equal(result.screenFindings.length,0);assert.equal(result.findings.length,1);assert.equal(result.findings[0].nodeId,'n1');assert.equal(result.findings[0].primaryGroup.label,'Типографика');assert(result.coverageGaps.length);
+for(const mode of ['cancel','source'])test(mode+' during role/image exchange stops before checker',async t=>{
+ const p=profile(t),current=p.assertCurrent,scopes=[scope('s1')],controller=new AbortController();let stale=false,checks=0;p.assertCurrent=()=>{current();if(stale)throw Object.assign(Error('stale'),{code:'EDITORIAL_SOURCE_INVALID'});};
+ await assert.rejects(original.prepare(input(scopes,[fact('n1','s1')]),'desktop',p,async request=>roles(JSON.parse(request.input).texts,scopes,{},['n1'],['n1']),{signal:controller.signal,nativeRead:async()=>{if(mode==='cancel')controller.abort();else stale=true;return[{scopeNodeId:'s1',status:'available',image:png}];},onCheck:e=>{if(e.status==='started')checks++;}}));assert.equal(checks,0);
 });

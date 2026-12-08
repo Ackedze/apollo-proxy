@@ -1,0 +1,1478 @@
+[
+  {
+    "name": "complete",
+    "request": {
+      "schemaVersion": "apollo.text-reviewer.v4",
+      "originalRevision": "065642a18869c3cde74f75c60199060d8428bb7b",
+      "collectorSha256": "6565a4a0fa65fb9ed49a27d7fcacf624f3540cb714f2b58b4c136bcdd723eab1",
+      "capture": {
+        "page": "Синтетическая страница",
+        "section": {
+          "id": "10:1",
+          "name": "Проверка карточного сценария"
+        },
+        "source": "selection",
+        "flowIds": [
+          "10:1"
+        ],
+        "screens": [
+          {
+            "id": "11:1",
+            "name": "Подключение карты",
+            "x": 0,
+            "y": 0,
+            "w": 375,
+            "h": 600,
+            "stepper": null,
+            "textLayers": 5,
+            "collectionStatus": "collected",
+            "coverageLimits": [],
+            "buttons": [
+              "Далее"
+            ]
+          },
+          {
+            "id": "11:2",
+            "name": "Комиссия",
+            "x": 390,
+            "y": 0,
+            "w": 375,
+            "h": 600,
+            "stepper": null,
+            "textLayers": 61,
+            "collectionStatus": "checked-partial",
+            "coverageLimits": [
+              "часть текста обрезана лимитом сбора"
+            ],
+            "buttons": []
+          }
+        ],
+        "orderMethod": "explicit-links",
+        "edges": [
+          {
+            "from": "11:1",
+            "to": "11:2",
+            "source": "prototype",
+            "via": "Далее"
+          }
+        ],
+        "notes": [],
+        "passport": {
+          "id": "11:3",
+          "name": "Паспорт задачи",
+          "texts": [
+            "Назвать действие кнопки",
+            "Назвать клиента",
+            "Объяснить комиссию до подключения"
+          ],
+          "missing": 0
+        },
+        "passportCandidates": [
+          {
+            "id": "11:3",
+            "name": "Паспорт задачи"
+          }
+        ],
+        "passportAmbiguous": false,
+        "passportQuestion": null,
+        "previous": {
+          "frameId": "12:1",
+          "screens": [
+            "11:1",
+            "11:2"
+          ],
+          "state": {
+            "items": [
+              {
+                "id": "prior-cta",
+                "screenId": "11:1",
+                "issue": "Неясное целевое действие",
+                "how": "text",
+                "variant": "Подключить карту",
+                "status": "open",
+                "firstRun": 1,
+                "lastRun": 1,
+                "evidence": "Кнопка «Далее»"
+              },
+              {
+                "id": "prior-resolved",
+                "screenId": "11:1",
+                "issue": "Нет названия действия в подсказке",
+                "how": "text",
+                "variant": "Подключить карту",
+                "status": "open",
+                "firstRun": 1,
+                "lastRun": 1,
+                "evidence": "Подсказка без действия"
+              },
+              {
+                "id": "prior-unseen",
+                "screenId": "11:2",
+                "issue": "Уточнить заголовок рядом с тарифом",
+                "how": "text",
+                "variant": "Комиссия",
+                "status": "open",
+                "firstRun": 1,
+                "lastRun": 1,
+                "evidence": "Неразборчивая подпись"
+              }
+            ],
+            "apolloReviewV4": {
+              "run": 1,
+              "history": [
+                {
+                  "run": 1,
+                  "date": "05.12.2026",
+                  "verdict": "classic",
+                  "red": 0,
+                  "yellow": 3,
+                  "nonText": 0
+                }
+              ]
+            }
+          }
+        }
+      },
+      "images": [
+        {
+          "screenId": "11:1",
+          "status": "available",
+          "image": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNg+M8AAAICAQB7CYF4AAAAAElFTkSuQmCC",
+          "reason": null
+        },
+        {
+          "screenId": "11:2",
+          "status": "available",
+          "image": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNgYPgPAAEDAQAIicLsAAAAAElFTkSuQmCC",
+          "reason": null
+        }
+      ],
+      "sectionImage": {
+        "sectionId": "10:1",
+        "status": "available",
+        "image": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC",
+        "reason": null
+      },
+      "uxWriterStatus": "unknown"
+    },
+    "reply": {
+      "action": "review",
+      "draft": {
+        "textOnlyReadiness": "text-only",
+        "requirements": [
+          {
+            "requirement": "Назвать действие кнопки",
+            "status": "частично",
+            "evidenceState": "sufficient",
+            "importance": "other",
+            "screenId": "11:1",
+            "screenName": "Подключение карты",
+            "evidence": "В подсказке действие названо, на кнопке осталось «Далее»"
+          },
+          {
+            "requirement": "Назвать клиента",
+            "status": "выполнено",
+            "evidenceState": "sufficient",
+            "importance": "required-copy",
+            "screenId": "11:1",
+            "screenName": "Подключение карты",
+            "evidence": "Клиент обозначен подписью «Юрлицо»"
+          },
+          {
+            "requirement": "Объяснить комиссию до подключения",
+            "status": "выполнено",
+            "evidenceState": "sufficient",
+            "importance": "sensitive-condition",
+            "screenId": "11:2",
+            "screenName": "Комиссия",
+            "evidence": "Читаемое условие комиссии отображается до подключения"
+          }
+        ],
+        "screens": [
+          {
+            "id": "11:1",
+            "name": "Подключение карты",
+            "recs": [
+              {
+                "signal": "yellow",
+                "check": "Понятность",
+                "confidence": "высокая",
+                "action": "исправить текстом",
+                "how": "text",
+                "repeat": false,
+                "id": "prior-cta",
+                "passportRequirement": "Назвать действие кнопки",
+                "criterion": "Текст кнопки называет действие",
+                "original": "Далее",
+                "issue": "Неясное целевое действие",
+                "source": "Кнопка «Далее» на экране подключения",
+                "variant": "подключить  карту."
+              },
+              {
+                "signal": "yellow",
+                "check": "Понятность",
+                "confidence": "высокая",
+                "action": "исправить текстом",
+                "how": "text",
+                "repeat": false,
+                "passportRequirement": "Назвать клиента",
+                "criterion": "Подпись называет клиента",
+                "original": "Юрлицо",
+                "issue": "Неоднозначное название клиента",
+                "source": "Подпись «Юрлицо» на экране подключения",
+                "variant": "Организация"
+              }
+            ]
+          },
+          {
+            "id": "11:2",
+            "name": "Комиссия",
+            "recs": []
+          }
+        ],
+        "flowRecs": [],
+        "confirmedFacts": [],
+        "previousComparisons": [
+          {
+            "previousId": "prior-cta",
+            "screenId": "11:1",
+            "elementPresent": true,
+            "problemPresent": true,
+            "currentText": "Далее",
+            "evidence": "Кнопка «Далее» осталась"
+          },
+          {
+            "previousId": "prior-resolved",
+            "screenId": "11:1",
+            "elementPresent": true,
+            "problemPresent": false,
+            "currentText": "ПОДКЛЮЧИТЬ   КАРТУ",
+            "evidence": "Подсказка теперь называет действие"
+          },
+          {
+            "previousId": "prior-unseen",
+            "screenId": "11:2",
+            "elementPresent": null,
+            "problemPresent": null,
+            "currentText": null,
+            "evidence": "Подпись у тарифа нечитабельна"
+          }
+        ],
+        "coverageLimitations": [],
+        "visualOutcomes": [
+          {
+            "screenId": "11:1",
+            "viewed": true,
+            "readable": true,
+            "textReviewed": true
+          },
+          {
+            "screenId": "11:2",
+            "viewed": true,
+            "readable": true,
+            "textReviewed": true
+          }
+        ],
+        "replacementRoles": [
+          {
+            "kind": "screen",
+            "screenId": "11:1",
+            "index": 0,
+            "role": "button",
+            "platform": "ab"
+          },
+          {
+            "kind": "screen",
+            "screenId": "11:1",
+            "index": 1,
+            "role": "caption",
+            "platform": "ab"
+          }
+        ]
+      },
+      "textIds": []
+    },
+    "expectedReview": {
+      "screenIds": [
+        "11:1",
+        "11:2"
+      ],
+      "flowName": "Проверка карточного сценария",
+      "date": "06.12.2026",
+      "run": 2,
+      "verdict": "fast-track",
+      "textOnlyReadiness": "text-only",
+      "reason": "По подтверждённым данным другие основания для полной проверки не сработали.",
+      "coverage": {
+        "reviewed": 2,
+        "total": 2,
+        "label": "complete",
+        "limitations": []
+      },
+      "screens": [
+        {
+          "id": "11:1",
+          "name": "Подключение карты",
+          "status": "checked-issues",
+          "recs": [
+            {
+              "signal": "yellow",
+              "check": "Понятность",
+              "confidence": "высокая",
+              "action": "исправить текстом",
+              "how": "text",
+              "repeat": false,
+              "id": "prior-cta",
+              "passportRequirement": "Назвать действие кнопки",
+              "criterion": "Текст кнопки называет действие",
+              "original": "Далее",
+              "issue": "Неясное целевое действие",
+              "source": "Кнопка «Далее» на экране подключения",
+              "variant": "Подключить карту"
+            },
+            {
+              "signal": "yellow",
+              "check": "Понятность",
+              "confidence": "высокая",
+              "action": "исправить текстом",
+              "how": "text",
+              "repeat": false,
+              "passportRequirement": "Назвать клиента",
+              "criterion": "Подпись называет клиента",
+              "original": "Юрлицо",
+              "issue": "Неоднозначное название клиента",
+              "source": "Подпись «Юрлицо» на экране подключения",
+              "variant": "компания",
+              "id": "r2-4"
+            }
+          ]
+        },
+        {
+          "id": "11:2",
+          "name": "Комиссия",
+          "status": "checked-clean",
+          "recs": []
+        }
+      ],
+      "requirements": [
+        {
+          "requirement": "Назвать действие кнопки",
+          "status": "частично",
+          "evidenceState": "sufficient",
+          "importance": "other",
+          "screenId": "11:1",
+          "screenName": "Подключение карты",
+          "evidence": "В подсказке действие названо, на кнопке осталось «Далее»"
+        },
+        {
+          "requirement": "Назвать клиента",
+          "status": "выполнено",
+          "evidenceState": "sufficient",
+          "importance": "required-copy",
+          "screenId": "11:1",
+          "screenName": "Подключение карты",
+          "evidence": "Клиент обозначен подписью «Юрлицо»"
+        },
+        {
+          "requirement": "Объяснить комиссию до подключения",
+          "status": "выполнено",
+          "evidenceState": "sufficient",
+          "importance": "sensitive-condition",
+          "screenId": "11:2",
+          "screenName": "Комиссия",
+          "evidence": "Читаемое условие комиссии отображается до подключения"
+        }
+      ],
+      "flowRecs": [],
+      "confirmedFacts": [],
+      "previousComparisons": [
+        {
+          "previousId": "prior-cta",
+          "screenId": "11:1",
+          "elementPresent": true,
+          "problemPresent": true,
+          "currentText": "Далее",
+          "evidence": "Кнопка «Далее» осталась"
+        },
+        {
+          "previousId": "prior-resolved",
+          "screenId": "11:1",
+          "elementPresent": true,
+          "problemPresent": false,
+          "currentText": "ПОДКЛЮЧИТЬ   КАРТУ",
+          "evidence": "Подсказка теперь называет действие"
+        },
+        {
+          "previousId": "prior-unseen",
+          "screenId": "11:2",
+          "elementPresent": null,
+          "problemPresent": null,
+          "currentText": null,
+          "evidence": "Подпись у тарифа нечитабельна"
+        }
+      ],
+      "screenInventoryIds": [
+        "11:1",
+        "11:2"
+      ],
+      "toFastTrack": [],
+      "sinceLast": {
+        "asRecommended": 1,
+        "ownWay": 0,
+        "notFixed": 2,
+        "newItems": 1,
+        "notFixedList": [
+          "Неясное целевое действие",
+          "Уточнить заголовок рядом с тарифом"
+        ]
+      },
+      "agentStats": {
+        "given": 4,
+        "asRecommended": 1,
+        "ownWay": 0,
+        "notFixed": 2
+      },
+      "history": [
+        {
+          "run": 1,
+          "date": "05.12.2026",
+          "verdict": "classic",
+          "red": 0,
+          "yellow": 3,
+          "nonText": 0
+        }
+      ],
+      "visualEvidence": {
+        "sectionImageAvailable": true,
+        "screens": [
+          {
+            "id": "11:1",
+            "name": "Подключение карты",
+            "position": 1,
+            "imageAvailable": true,
+            "viewed": true,
+            "readable": true,
+            "textReviewed": true
+          },
+          {
+            "id": "11:2",
+            "name": "Комиссия",
+            "position": 2,
+            "imageAvailable": true,
+            "viewed": true,
+            "readable": true,
+            "textReviewed": true
+          }
+        ]
+      },
+      "state": {
+        "items": [
+          {
+            "id": "prior-cta",
+            "screenId": "11:1",
+            "issue": "Неясное целевое действие",
+            "how": "text",
+            "variant": "Подключить карту",
+            "status": "open",
+            "firstRun": 1,
+            "lastRun": 2,
+            "evidence": "Кнопка «Далее» осталась",
+            "repeat": true
+          },
+          {
+            "id": "prior-resolved",
+            "screenId": "11:1",
+            "issue": "Нет названия действия в подсказке",
+            "how": "text",
+            "variant": "Подключить карту",
+            "status": "as-recommended",
+            "firstRun": 1,
+            "lastRun": 2,
+            "evidence": "Подсказка теперь называет действие",
+            "repeat": false
+          },
+          {
+            "id": "prior-unseen",
+            "screenId": "11:2",
+            "issue": "Уточнить заголовок рядом с тарифом",
+            "how": "text",
+            "variant": "Комиссия",
+            "status": "open",
+            "firstRun": 1,
+            "lastRun": 2,
+            "evidence": "Подпись у тарифа нечитабельна",
+            "repeat": false
+          },
+          {
+            "id": "r2-4",
+            "screenId": "11:1",
+            "issue": "Неоднозначное название клиента",
+            "how": "text",
+            "variant": "компания",
+            "status": "open",
+            "firstRun": 2,
+            "lastRun": 2,
+            "evidence": "Подпись «Юрлицо» на экране подключения"
+          }
+        ]
+      },
+      "reasonDetails": [],
+      "practicalDecision": {
+        "key": "text",
+        "label": "Можно исправить текстом",
+        "reason": "Подтверждённые замечания можно закрыть заменой существующего текста."
+      }
+    },
+    "expectedCsv": "\"Тип записи\",\"Экран\",\"Требование паспорта\",\"Проверка\",\"Критерий\",\"Исходный текст\",\"Наблюдение / основание\",\"Уверенность\",\"Следующее действие\",\"Вариант замены\",\"Статус\",\"Повтор\"\r\n\"Короткий итог\",\"\",\"\",\"\",\"\",\"Проверка карточного сценария\",\"Запуск 2 · 06.12.2026 · проверено 2 из 2 экранов\",\"\",\"\",\"\",\"Можно исправить текстом\",\"\"\r\n\"Решение\",\"\",\"\",\"\",\"\",\"\",\"Подтверждённые замечания можно закрыть заменой существующего текста.\",\"\",\"\",\"\",\"Ускоренная проверка редактором\",\"\"\r\n\"Покрытие\",\"\",\"\",\"Общее\",\"\",\"\",\"Проверено экранов: 2 из 2\",\"\",\"\",\"\",\"полное\",\"\"\r\n\"Требование паспорта\",\"Подключение карты\",\"Назвать действие кнопки\",\"Покрытие требования\",\"\",\"\",\"В подсказке действие названо, на кнопке осталось «Далее»\",\"\",\"\",\"\",\"частично\",\"\"\r\n\"Требование паспорта\",\"Подключение карты\",\"Назвать клиента\",\"Покрытие требования\",\"\",\"\",\"Клиент обозначен подписью «Юрлицо»\",\"\",\"\",\"\",\"выполнено\",\"\"\r\n\"Требование паспорта\",\"Комиссия\",\"Объяснить комиссию до подключения\",\"Покрытие требования\",\"\",\"\",\"Читаемое условие комиссии отображается до подключения\",\"\",\"\",\"\",\"выполнено\",\"\"\r\n\"Статус экрана\",\"Подключение карты\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"Проверен, есть замечания\",\"\"\r\n\"Замечание\",\"Подключение карты\",\"Назвать действие кнопки\",\"Понятность\",\"Текст кнопки называет действие\",\"Далее\",\"Неясное целевое действие · Основание: Кнопка «Далее» на экране подключения\",\"высокая\",\"исправить текстом\",\"Подключить карту\",\"Нужна правка\",\"Нет\"\r\n\"Замечание\",\"Подключение карты\",\"Назвать клиента\",\"Понятность\",\"Подпись называет клиента\",\"Юрлицо\",\"Неоднозначное название клиента · Основание: Подпись «Юрлицо» на экране подключения\",\"высокая\",\"исправить текстом\",\"компания\",\"Нужна правка\",\"Нет\"\r\n\"Статус экрана\",\"Комиссия\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"Проверен, замечаний нет\",\"\"\r\n\"С прошлого запуска\",\"\",\"\",\"Итоги\",\"\",\"\",\"По рекомендации: 1; по-своему: 0; не исправлено: 2; новых: 1\",\"\",\"\",\"\",\"\",\"\"\r\n\"С прошлого запуска\",\"\",\"\",\"Не исправлено\",\"\",\"\",\"Неясное целевое действие\",\"\",\"\",\"\",\"Открыто\",\"\"\r\n\"С прошлого запуска\",\"\",\"\",\"Не исправлено\",\"\",\"\",\"Уточнить заголовок рядом с тарифом\",\"\",\"\",\"\",\"Открыто\",\"\"\r\n\"Статистика рекомендаций\",\"\",\"\",\"Накопительно\",\"\",\"\",\"Всего: 4; по рекомендации: 1; по-своему: 0; не исправлено: 2\",\"\",\"\",\"\",\"\",\"\"\r\n\"История запуска\",\"\",\"\",\"Запуск 1\",\"\",\"\",\"Дата: 05.12.2026; замечаний с высоким приоритетом: 0; с умеренным: 3; требуют иных изменений: 0\",\"\",\"\",\"\",\"Нужна редакторская проверка\",\"\""
+  },
+  {
+    "name": "partial-repeat",
+    "request": {
+      "schemaVersion": "apollo.text-reviewer.v4",
+      "originalRevision": "065642a18869c3cde74f75c60199060d8428bb7b",
+      "collectorSha256": "6565a4a0fa65fb9ed49a27d7fcacf624f3540cb714f2b58b4c136bcdd723eab1",
+      "capture": {
+        "page": "Синтетическая страница",
+        "section": {
+          "id": "10:1",
+          "name": "Проверка карточного сценария"
+        },
+        "source": "selection",
+        "flowIds": [
+          "10:1"
+        ],
+        "screens": [
+          {
+            "id": "11:1",
+            "name": "Подключение карты",
+            "x": 0,
+            "y": 0,
+            "w": 375,
+            "h": 600,
+            "stepper": null,
+            "textLayers": 5,
+            "collectionStatus": "collected",
+            "coverageLimits": [],
+            "buttons": [
+              "Далее"
+            ]
+          },
+          {
+            "id": "11:2",
+            "name": "Комиссия",
+            "x": 390,
+            "y": 0,
+            "w": 375,
+            "h": 600,
+            "stepper": null,
+            "textLayers": 61,
+            "collectionStatus": "checked-partial",
+            "coverageLimits": [
+              "часть текста обрезана лимитом сбора"
+            ],
+            "buttons": []
+          }
+        ],
+        "orderMethod": "explicit-links",
+        "edges": [
+          {
+            "from": "11:1",
+            "to": "11:2",
+            "source": "prototype",
+            "via": "Далее"
+          }
+        ],
+        "notes": [],
+        "passport": {
+          "id": "11:3",
+          "name": "Паспорт задачи",
+          "texts": [
+            "Назвать действие кнопки",
+            "Назвать клиента",
+            "Объяснить комиссию до подключения"
+          ],
+          "missing": 0
+        },
+        "passportCandidates": [
+          {
+            "id": "11:3",
+            "name": "Паспорт задачи"
+          }
+        ],
+        "passportAmbiguous": false,
+        "passportQuestion": null,
+        "previous": {
+          "frameId": "12:1",
+          "screens": [
+            "11:1",
+            "11:2"
+          ],
+          "state": {
+            "items": [
+              {
+                "id": "prior-cta",
+                "screenId": "11:1",
+                "issue": "Неясное целевое действие",
+                "how": "text",
+                "variant": "Подключить карту",
+                "status": "open",
+                "firstRun": 1,
+                "lastRun": 1,
+                "evidence": "Кнопка «Далее»"
+              },
+              {
+                "id": "prior-resolved",
+                "screenId": "11:1",
+                "issue": "Нет названия действия в подсказке",
+                "how": "text",
+                "variant": "Подключить карту",
+                "status": "open",
+                "firstRun": 1,
+                "lastRun": 1,
+                "evidence": "Подсказка без действия"
+              },
+              {
+                "id": "prior-unseen",
+                "screenId": "11:2",
+                "issue": "Уточнить заголовок рядом с тарифом",
+                "how": "text",
+                "variant": "Комиссия",
+                "status": "open",
+                "firstRun": 1,
+                "lastRun": 1,
+                "evidence": "Неразборчивая подпись"
+              }
+            ],
+            "apolloReviewV4": {
+              "run": 1,
+              "history": [
+                {
+                  "run": 1,
+                  "date": "05.12.2026",
+                  "verdict": "classic",
+                  "red": 0,
+                  "yellow": 3,
+                  "nonText": 0
+                }
+              ]
+            }
+          }
+        }
+      },
+      "images": [
+        {
+          "screenId": "11:1",
+          "status": "available",
+          "image": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNg+M8AAAICAQB7CYF4AAAAAElFTkSuQmCC",
+          "reason": null
+        },
+        {
+          "screenId": "11:2",
+          "status": "available",
+          "image": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNgYPgPAAEDAQAIicLsAAAAAElFTkSuQmCC",
+          "reason": null
+        }
+      ],
+      "sectionImage": {
+        "sectionId": "10:1",
+        "status": "available",
+        "image": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC",
+        "reason": null
+      },
+      "uxWriterStatus": "unknown"
+    },
+    "reply": {
+      "action": "review",
+      "draft": {
+        "textOnlyReadiness": "text-only",
+        "requirements": [
+          {
+            "requirement": "Назвать действие кнопки",
+            "status": "частично",
+            "evidenceState": "sufficient",
+            "importance": "other",
+            "screenId": "11:1",
+            "screenName": "Подключение карты",
+            "evidence": "В подсказке действие названо, на кнопке осталось «Далее»"
+          },
+          {
+            "requirement": "Назвать клиента",
+            "status": "выполнено",
+            "evidenceState": "sufficient",
+            "importance": "required-copy",
+            "screenId": "11:1",
+            "screenName": "Подключение карты",
+            "evidence": "Клиент обозначен подписью «Юрлицо»"
+          },
+          {
+            "requirement": "Объяснить комиссию до подключения",
+            "status": "не проверено",
+            "evidenceState": "insufficient",
+            "importance": "sensitive-condition",
+            "screenId": "11:2",
+            "screenName": "Комиссия",
+            "evidence": "Текст условия не читается",
+            "gap": "Не подтверждён размер комиссии",
+            "nextStep": "Прочитать условие комиссии на экране «Комиссия»"
+          }
+        ],
+        "screens": [
+          {
+            "id": "11:1",
+            "name": "Подключение карты",
+            "recs": [
+              {
+                "signal": "yellow",
+                "check": "Понятность",
+                "confidence": "высокая",
+                "action": "исправить текстом",
+                "how": "text",
+                "repeat": false,
+                "id": "prior-cta",
+                "passportRequirement": "Назвать действие кнопки",
+                "criterion": "Текст кнопки называет действие",
+                "original": "Далее",
+                "issue": "Неясное целевое действие",
+                "source": "Кнопка «Далее» на экране подключения",
+                "variant": "подключить  карту."
+              },
+              {
+                "signal": "yellow",
+                "check": "Понятность",
+                "confidence": "высокая",
+                "action": "исправить текстом",
+                "how": "text",
+                "repeat": false,
+                "passportRequirement": "Назвать клиента",
+                "criterion": "Подпись называет клиента",
+                "original": "Юрлицо",
+                "issue": "Неоднозначное название клиента",
+                "source": "Подпись «Юрлицо» на экране подключения",
+                "variant": "Организация"
+              }
+            ]
+          },
+          {
+            "id": "11:2",
+            "name": "Комиссия",
+            "recs": []
+          }
+        ],
+        "flowRecs": [],
+        "confirmedFacts": [],
+        "previousComparisons": [
+          {
+            "previousId": "prior-cta",
+            "screenId": "11:1",
+            "elementPresent": true,
+            "problemPresent": true,
+            "currentText": "Далее",
+            "evidence": "Кнопка «Далее» осталась"
+          },
+          {
+            "previousId": "prior-resolved",
+            "screenId": "11:1",
+            "elementPresent": true,
+            "problemPresent": false,
+            "currentText": "ПОДКЛЮЧИТЬ   КАРТУ",
+            "evidence": "Подсказка теперь называет действие"
+          },
+          {
+            "previousId": "prior-unseen",
+            "screenId": "11:2",
+            "elementPresent": null,
+            "problemPresent": null,
+            "currentText": null,
+            "evidence": "Подпись у тарифа нечитабельна"
+          }
+        ],
+        "coverageLimitations": [
+          "Условие комиссии не читается"
+        ],
+        "visualOutcomes": [
+          {
+            "screenId": "11:1",
+            "viewed": true,
+            "readable": true,
+            "textReviewed": true
+          },
+          {
+            "screenId": "11:2",
+            "viewed": true,
+            "readable": false,
+            "textReviewed": false
+          }
+        ],
+        "replacementRoles": [
+          {
+            "kind": "screen",
+            "screenId": "11:1",
+            "index": 0,
+            "role": "button",
+            "platform": "ab"
+          },
+          {
+            "kind": "screen",
+            "screenId": "11:1",
+            "index": 1,
+            "role": "caption",
+            "platform": "ab"
+          }
+        ]
+      },
+      "textIds": []
+    },
+    "expectedReview": {
+      "screenIds": [
+        "11:1",
+        "11:2"
+      ],
+      "flowName": "Проверка карточного сценария",
+      "date": "06.12.2026",
+      "run": 2,
+      "verdict": "classic",
+      "textOnlyReadiness": "text-only",
+      "reason": "Нужна редакторская проверка: нужно уточнить 1 важных требований.",
+      "coverage": {
+        "reviewed": 2,
+        "total": 2,
+        "label": "partial",
+        "limitations": [
+          "Условие комиссии не читается"
+        ]
+      },
+      "screens": [
+        {
+          "id": "11:1",
+          "name": "Подключение карты",
+          "status": "checked-issues",
+          "recs": [
+            {
+              "signal": "yellow",
+              "check": "Понятность",
+              "confidence": "высокая",
+              "action": "исправить текстом",
+              "how": "text",
+              "repeat": false,
+              "id": "prior-cta",
+              "passportRequirement": "Назвать действие кнопки",
+              "criterion": "Текст кнопки называет действие",
+              "original": "Далее",
+              "issue": "Неясное целевое действие",
+              "source": "Кнопка «Далее» на экране подключения",
+              "variant": "Подключить карту"
+            },
+            {
+              "signal": "yellow",
+              "check": "Понятность",
+              "confidence": "высокая",
+              "action": "исправить текстом",
+              "how": "text",
+              "repeat": false,
+              "passportRequirement": "Назвать клиента",
+              "criterion": "Подпись называет клиента",
+              "original": "Юрлицо",
+              "issue": "Неоднозначное название клиента",
+              "source": "Подпись «Юрлицо» на экране подключения",
+              "variant": "компания",
+              "id": "r2-4"
+            }
+          ]
+        },
+        {
+          "id": "11:2",
+          "name": "Комиссия",
+          "status": "checked-partial",
+          "recs": []
+        }
+      ],
+      "requirements": [
+        {
+          "requirement": "Назвать действие кнопки",
+          "status": "частично",
+          "evidenceState": "sufficient",
+          "importance": "other",
+          "screenId": "11:1",
+          "screenName": "Подключение карты",
+          "evidence": "В подсказке действие названо, на кнопке осталось «Далее»"
+        },
+        {
+          "requirement": "Назвать клиента",
+          "status": "выполнено",
+          "evidenceState": "sufficient",
+          "importance": "required-copy",
+          "screenId": "11:1",
+          "screenName": "Подключение карты",
+          "evidence": "Клиент обозначен подписью «Юрлицо»"
+        },
+        {
+          "requirement": "Объяснить комиссию до подключения",
+          "status": "не проверено",
+          "evidenceState": "insufficient",
+          "importance": "sensitive-condition",
+          "screenId": "11:2",
+          "screenName": "Комиссия",
+          "evidence": "Текст условия не читается",
+          "gap": "Не подтверждён размер комиссии",
+          "nextStep": "Прочитать условие комиссии на экране «Комиссия»"
+        }
+      ],
+      "flowRecs": [],
+      "confirmedFacts": [],
+      "previousComparisons": [
+        {
+          "previousId": "prior-cta",
+          "screenId": "11:1",
+          "elementPresent": true,
+          "problemPresent": true,
+          "currentText": "Далее",
+          "evidence": "Кнопка «Далее» осталась"
+        },
+        {
+          "previousId": "prior-resolved",
+          "screenId": "11:1",
+          "elementPresent": true,
+          "problemPresent": false,
+          "currentText": "ПОДКЛЮЧИТЬ   КАРТУ",
+          "evidence": "Подсказка теперь называет действие"
+        },
+        {
+          "previousId": "prior-unseen",
+          "screenId": "11:2",
+          "elementPresent": null,
+          "problemPresent": null,
+          "currentText": null,
+          "evidence": "Подпись у тарифа нечитабельна"
+        }
+      ],
+      "screenInventoryIds": [
+        "11:1",
+        "11:2"
+      ],
+      "toFastTrack": [
+        "Прочитать условие комиссии на экране «Комиссия»"
+      ],
+      "sinceLast": {
+        "asRecommended": 1,
+        "ownWay": 0,
+        "notFixed": 1,
+        "newItems": 1,
+        "notFixedList": [
+          "Неясное целевое действие"
+        ]
+      },
+      "agentStats": {
+        "given": 4,
+        "asRecommended": 1,
+        "ownWay": 0,
+        "notFixed": 1
+      },
+      "history": [
+        {
+          "run": 1,
+          "date": "05.12.2026",
+          "verdict": "classic",
+          "red": 0,
+          "yellow": 3,
+          "nonText": 0
+        }
+      ],
+      "visualEvidence": {
+        "sectionImageAvailable": true,
+        "screens": [
+          {
+            "id": "11:1",
+            "name": "Подключение карты",
+            "position": 1,
+            "imageAvailable": true,
+            "viewed": true,
+            "readable": true,
+            "textReviewed": true
+          },
+          {
+            "id": "11:2",
+            "name": "Комиссия",
+            "position": 2,
+            "imageAvailable": true,
+            "viewed": true,
+            "readable": false,
+            "textReviewed": false
+          }
+        ]
+      },
+      "state": {
+        "items": [
+          {
+            "id": "prior-cta",
+            "screenId": "11:1",
+            "issue": "Неясное целевое действие",
+            "how": "text",
+            "variant": "Подключить карту",
+            "status": "open",
+            "firstRun": 1,
+            "lastRun": 2,
+            "evidence": "Кнопка «Далее» осталась",
+            "repeat": true
+          },
+          {
+            "id": "prior-resolved",
+            "screenId": "11:1",
+            "issue": "Нет названия действия в подсказке",
+            "how": "text",
+            "variant": "Подключить карту",
+            "status": "as-recommended",
+            "firstRun": 1,
+            "lastRun": 2,
+            "evidence": "Подсказка теперь называет действие",
+            "repeat": false
+          },
+          {
+            "id": "prior-unseen",
+            "screenId": "11:2",
+            "issue": "Уточнить заголовок рядом с тарифом",
+            "how": "text",
+            "variant": "Комиссия",
+            "status": "open",
+            "firstRun": 1,
+            "lastRun": 2,
+            "evidence": "Подпись у тарифа нечитабельна",
+            "repeat": false
+          },
+          {
+            "id": "r2-4",
+            "screenId": "11:1",
+            "issue": "Неоднозначное название клиента",
+            "how": "text",
+            "variant": "компания",
+            "status": "open",
+            "firstRun": 2,
+            "lastRun": 2,
+            "evidence": "Подпись «Юрлицо» на экране подключения"
+          }
+        ]
+      },
+      "reasonDetails": [
+        {
+          "rule": "important-requirement-incomplete",
+          "condition": "Требование «Объяснить комиссию до подключения» (не проверено); экран: Комиссия",
+          "evidence": "Текст условия не читается",
+          "unknown": "Не подтверждён размер комиссии",
+          "nextStep": "Прочитать условие комиссии на экране «Комиссия»"
+        }
+      ],
+      "practicalDecision": {
+        "key": "unknown",
+        "label": "Пока нельзя решить — не хватает данных",
+        "reason": "Часть требований или действий пока нельзя подтвердить по доступным материалам."
+      }
+    },
+    "expectedCsv": "\"Тип записи\",\"Экран\",\"Требование паспорта\",\"Проверка\",\"Критерий\",\"Исходный текст\",\"Наблюдение / основание\",\"Уверенность\",\"Следующее действие\",\"Вариант замены\",\"Статус\",\"Повтор\"\r\n\"Короткий итог\",\"\",\"\",\"\",\"\",\"Проверка карточного сценария\",\"Запуск 2 · 06.12.2026 · проверено 2 из 2 экранов\",\"\",\"\",\"\",\"Пока нельзя решить — не хватает данных\",\"\"\r\n\"Решение\",\"\",\"\",\"\",\"\",\"\",\"Часть требований или действий пока нельзя подтвердить по доступным материалам.\",\"\",\"\",\"\",\"Нужна редакторская проверка\",\"\"\r\n\"Покрытие\",\"\",\"\",\"Общее\",\"\",\"\",\"Проверено экранов: 2 из 2\",\"\",\"\",\"\",\"частичное\",\"\"\r\n\"Ограничение проверки\",\"\",\"\",\"\",\"\",\"\",\"Условие комиссии не читается\",\"\",\"\",\"\",\"Не проверено\",\"\"\r\n\"Требование паспорта\",\"Подключение карты\",\"Назвать действие кнопки\",\"Покрытие требования\",\"\",\"\",\"В подсказке действие названо, на кнопке осталось «Далее»\",\"\",\"\",\"\",\"частично\",\"\"\r\n\"Требование паспорта\",\"Подключение карты\",\"Назвать клиента\",\"Покрытие требования\",\"\",\"\",\"Клиент обозначен подписью «Юрлицо»\",\"\",\"\",\"\",\"выполнено\",\"\"\r\n\"Требование паспорта\",\"Комиссия\",\"Объяснить комиссию до подключения\",\"Покрытие требования\",\"\",\"\",\"Текст условия не читается · Не подтверждено: Не подтверждён размер комиссии\",\"\",\"Прочитать условие комиссии на экране «Комиссия»\",\"\",\"не проверено · данных недостаточно\",\"\"\r\n\"Основание решения\",\"\",\"\",\"Важное требование паспорта пока подтверждено не полностью\",\"Требование «Объяснить комиссию до подключения» (не проверено); экран: Комиссия\",\"\",\"Текст условия не читается · Неизвестно: Не подтверждён размер комиссии\",\"\",\"Прочитать условие комиссии на экране «Комиссия»\",\"\",\"Нужна редакторская проверка\",\"\"\r\n\"Статус экрана\",\"Подключение карты\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"Проверен, есть замечания\",\"\"\r\n\"Замечание\",\"Подключение карты\",\"Назвать действие кнопки\",\"Понятность\",\"Текст кнопки называет действие\",\"Далее\",\"Неясное целевое действие · Основание: Кнопка «Далее» на экране подключения\",\"высокая\",\"исправить текстом\",\"Подключить карту\",\"Нужна правка\",\"Нет\"\r\n\"Замечание\",\"Подключение карты\",\"Назвать клиента\",\"Понятность\",\"Подпись называет клиента\",\"Юрлицо\",\"Неоднозначное название клиента · Основание: Подпись «Юрлицо» на экране подключения\",\"высокая\",\"исправить текстом\",\"компания\",\"Нужна правка\",\"Нет\"\r\n\"Статус экрана\",\"Комиссия\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"Проверен частично\",\"\"\r\n\"Что сделать дальше\",\"\",\"\",\"\",\"\",\"\",\"Прочитать условие комиссии на экране «Комиссия»\",\"\",\"\",\"\",\"Требуется\",\"\"\r\n\"С прошлого запуска\",\"\",\"\",\"Итоги\",\"\",\"\",\"По рекомендации: 1; по-своему: 0; не исправлено: 1; новых: 1\",\"\",\"\",\"\",\"\",\"\"\r\n\"С прошлого запуска\",\"\",\"\",\"Не исправлено\",\"\",\"\",\"Неясное целевое действие\",\"\",\"\",\"\",\"Открыто\",\"\"\r\n\"Статистика рекомендаций\",\"\",\"\",\"Накопительно\",\"\",\"\",\"Всего: 4; по рекомендации: 1; по-своему: 0; не исправлено: 1\",\"\",\"\",\"\",\"\",\"\"\r\n\"История запуска\",\"\",\"\",\"Запуск 1\",\"\",\"\",\"Дата: 05.12.2026; замечаний с высоким приоритетом: 0; с умеренным: 3; требуют иных изменений: 0\",\"\",\"\",\"\",\"Нужна редакторская проверка\",\"\""
+  },
+  {
+    "name": "no-section",
+    "request": {
+      "schemaVersion": "apollo.text-reviewer.v4",
+      "originalRevision": "065642a18869c3cde74f75c60199060d8428bb7b",
+      "collectorSha256": "6565a4a0fa65fb9ed49a27d7fcacf624f3540cb714f2b58b4c136bcdd723eab1",
+      "capture": {
+        "page": "Синтетическая страница",
+        "section": {
+          "id": "10:1",
+          "name": "Проверка карточного сценария"
+        },
+        "source": "selection",
+        "flowIds": [
+          "10:1"
+        ],
+        "screens": [
+          {
+            "id": "11:1",
+            "name": "Подключение карты",
+            "x": 0,
+            "y": 0,
+            "w": 375,
+            "h": 600,
+            "stepper": null,
+            "textLayers": 5,
+            "collectionStatus": "collected",
+            "coverageLimits": [],
+            "buttons": [
+              "Далее"
+            ]
+          },
+          {
+            "id": "11:2",
+            "name": "Комиссия",
+            "x": 390,
+            "y": 0,
+            "w": 375,
+            "h": 600,
+            "stepper": null,
+            "textLayers": 61,
+            "collectionStatus": "checked-partial",
+            "coverageLimits": [
+              "часть текста обрезана лимитом сбора"
+            ],
+            "buttons": []
+          }
+        ],
+        "orderMethod": "explicit-links",
+        "edges": [
+          {
+            "from": "11:1",
+            "to": "11:2",
+            "source": "prototype",
+            "via": "Далее"
+          }
+        ],
+        "notes": [],
+        "passport": {
+          "id": "11:3",
+          "name": "Паспорт задачи",
+          "texts": [
+            "Назвать действие кнопки",
+            "Назвать клиента",
+            "Объяснить комиссию до подключения"
+          ],
+          "missing": 0
+        },
+        "passportCandidates": [
+          {
+            "id": "11:3",
+            "name": "Паспорт задачи"
+          }
+        ],
+        "passportAmbiguous": false,
+        "passportQuestion": null,
+        "previous": {
+          "frameId": "12:1",
+          "screens": [
+            "11:1",
+            "11:2"
+          ],
+          "state": {
+            "items": [
+              {
+                "id": "prior-cta",
+                "screenId": "11:1",
+                "issue": "Неясное целевое действие",
+                "how": "text",
+                "variant": "Подключить карту",
+                "status": "open",
+                "firstRun": 1,
+                "lastRun": 1,
+                "evidence": "Кнопка «Далее»"
+              },
+              {
+                "id": "prior-resolved",
+                "screenId": "11:1",
+                "issue": "Нет названия действия в подсказке",
+                "how": "text",
+                "variant": "Подключить карту",
+                "status": "open",
+                "firstRun": 1,
+                "lastRun": 1,
+                "evidence": "Подсказка без действия"
+              },
+              {
+                "id": "prior-unseen",
+                "screenId": "11:2",
+                "issue": "Уточнить заголовок рядом с тарифом",
+                "how": "text",
+                "variant": "Комиссия",
+                "status": "open",
+                "firstRun": 1,
+                "lastRun": 1,
+                "evidence": "Неразборчивая подпись"
+              }
+            ],
+            "apolloReviewV4": {
+              "run": 1,
+              "history": [
+                {
+                  "run": 1,
+                  "date": "05.12.2026",
+                  "verdict": "classic",
+                  "red": 0,
+                  "yellow": 3,
+                  "nonText": 0
+                }
+              ]
+            }
+          }
+        }
+      },
+      "images": [
+        {
+          "screenId": "11:1",
+          "status": "available",
+          "image": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNg+M8AAAICAQB7CYF4AAAAAElFTkSuQmCC",
+          "reason": null
+        },
+        {
+          "screenId": "11:2",
+          "status": "available",
+          "image": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNgYPgPAAEDAQAIicLsAAAAAElFTkSuQmCC",
+          "reason": null
+        }
+      ],
+      "sectionImage": {
+        "sectionId": "10:1",
+        "status": "unavailable",
+        "image": null,
+        "reason": "Synthetic unavailable"
+      },
+      "uxWriterStatus": "unknown"
+    },
+    "reply": {
+      "action": "review",
+      "draft": {
+        "textOnlyReadiness": "text-only",
+        "requirements": [
+          {
+            "requirement": "Назвать действие кнопки",
+            "status": "не проверено",
+            "evidenceState": "insufficient",
+            "importance": "other",
+            "screenId": "11:1",
+            "screenName": "Подключение карты",
+            "evidence": "Нет общего снимка",
+            "gap": "Нельзя связать текст со сценарием",
+            "nextStep": "Получить общий снимок секции"
+          },
+          {
+            "requirement": "Назвать клиента",
+            "status": "не проверено",
+            "evidenceState": "insufficient",
+            "importance": "required-copy",
+            "screenId": "11:1",
+            "screenName": "Подключение карты",
+            "evidence": "Нет общего снимка",
+            "gap": "Нельзя связать текст со сценарием",
+            "nextStep": "Получить общий снимок секции"
+          },
+          {
+            "requirement": "Объяснить комиссию до подключения",
+            "status": "не проверено",
+            "evidenceState": "insufficient",
+            "importance": "sensitive-condition",
+            "screenId": "11:2",
+            "screenName": "Комиссия",
+            "evidence": "Текст условия не читается",
+            "gap": "Не подтверждён размер комиссии",
+            "nextStep": "Прочитать условие комиссии на экране «Комиссия»"
+          }
+        ],
+        "screens": [
+          {
+            "id": "11:1",
+            "name": "Подключение карты",
+            "recs": []
+          },
+          {
+            "id": "11:2",
+            "name": "Комиссия",
+            "recs": []
+          }
+        ],
+        "flowRecs": [],
+        "confirmedFacts": [],
+        "previousComparisons": [],
+        "coverageLimitations": [
+          "Нет общего снимка"
+        ],
+        "visualOutcomes": [],
+        "replacementRoles": []
+      },
+      "textIds": []
+    },
+    "expectedReview": {
+      "screenIds": [
+        "11:1",
+        "11:2"
+      ],
+      "flowName": "Проверка карточного сценария",
+      "date": "06.12.2026",
+      "run": 2,
+      "verdict": "classic",
+      "textOnlyReadiness": "text-only",
+      "reason": "Нужна редакторская проверка: нужно уточнить 2 важных требований.",
+      "coverage": {
+        "reviewed": 0,
+        "total": 2,
+        "label": "none",
+        "limitations": [
+          "Нет общего снимка"
+        ]
+      },
+      "screens": [
+        {
+          "id": "11:1",
+          "name": "Подключение карты",
+          "status": "not-checked",
+          "recs": []
+        },
+        {
+          "id": "11:2",
+          "name": "Комиссия",
+          "status": "not-checked",
+          "recs": []
+        }
+      ],
+      "requirements": [
+        {
+          "requirement": "Назвать действие кнопки",
+          "status": "не проверено",
+          "evidenceState": "insufficient",
+          "importance": "other",
+          "screenId": "11:1",
+          "screenName": "Подключение карты",
+          "evidence": "Нет общего снимка",
+          "gap": "Нельзя связать текст со сценарием",
+          "nextStep": "Получить общий снимок секции"
+        },
+        {
+          "requirement": "Назвать клиента",
+          "status": "не проверено",
+          "evidenceState": "insufficient",
+          "importance": "required-copy",
+          "screenId": "11:1",
+          "screenName": "Подключение карты",
+          "evidence": "Нет общего снимка",
+          "gap": "Нельзя связать текст со сценарием",
+          "nextStep": "Получить общий снимок секции"
+        },
+        {
+          "requirement": "Объяснить комиссию до подключения",
+          "status": "не проверено",
+          "evidenceState": "insufficient",
+          "importance": "sensitive-condition",
+          "screenId": "11:2",
+          "screenName": "Комиссия",
+          "evidence": "Текст условия не читается",
+          "gap": "Не подтверждён размер комиссии",
+          "nextStep": "Прочитать условие комиссии на экране «Комиссия»"
+        }
+      ],
+      "flowRecs": [],
+      "confirmedFacts": [],
+      "previousComparisons": [],
+      "screenInventoryIds": [
+        "11:1",
+        "11:2"
+      ],
+      "toFastTrack": [
+        "Получить общий снимок секции",
+        "Прочитать условие комиссии на экране «Комиссия»"
+      ],
+      "sinceLast": {
+        "asRecommended": 0,
+        "ownWay": 0,
+        "notFixed": 0,
+        "newItems": 0,
+        "notFixedList": []
+      },
+      "agentStats": {
+        "given": 3,
+        "asRecommended": 0,
+        "ownWay": 0,
+        "notFixed": 0
+      },
+      "history": [
+        {
+          "run": 1,
+          "date": "05.12.2026",
+          "verdict": "classic",
+          "red": 0,
+          "yellow": 3,
+          "nonText": 0
+        }
+      ],
+      "visualEvidence": {
+        "sectionImageAvailable": false,
+        "screens": [
+          {
+            "id": "11:1",
+            "name": "Подключение карты",
+            "position": 1,
+            "imageAvailable": true,
+            "viewed": false,
+            "readable": false,
+            "textReviewed": false
+          },
+          {
+            "id": "11:2",
+            "name": "Комиссия",
+            "position": 2,
+            "imageAvailable": true,
+            "viewed": false,
+            "readable": false,
+            "textReviewed": false
+          }
+        ]
+      },
+      "state": {
+        "items": [
+          {
+            "id": "prior-cta",
+            "screenId": "11:1",
+            "issue": "Неясное целевое действие",
+            "how": "text",
+            "variant": "Подключить карту",
+            "status": "open",
+            "firstRun": 1,
+            "lastRun": 2,
+            "evidence": "Кнопка «Далее»",
+            "repeat": false
+          },
+          {
+            "id": "prior-resolved",
+            "screenId": "11:1",
+            "issue": "Нет названия действия в подсказке",
+            "how": "text",
+            "variant": "Подключить карту",
+            "status": "open",
+            "firstRun": 1,
+            "lastRun": 2,
+            "evidence": "Подсказка без действия",
+            "repeat": false
+          },
+          {
+            "id": "prior-unseen",
+            "screenId": "11:2",
+            "issue": "Уточнить заголовок рядом с тарифом",
+            "how": "text",
+            "variant": "Комиссия",
+            "status": "open",
+            "firstRun": 1,
+            "lastRun": 2,
+            "evidence": "Неразборчивая подпись",
+            "repeat": false
+          }
+        ]
+      },
+      "reasonDetails": [
+        {
+          "rule": "important-requirement-incomplete",
+          "condition": "Требование «Назвать клиента» (не проверено); экран: Подключение карты",
+          "evidence": "Нет общего снимка",
+          "unknown": "Нельзя связать текст со сценарием",
+          "nextStep": "Получить общий снимок секции"
+        },
+        {
+          "rule": "important-requirement-incomplete",
+          "condition": "Требование «Объяснить комиссию до подключения» (не проверено); экран: Комиссия",
+          "evidence": "Текст условия не читается",
+          "unknown": "Не подтверждён размер комиссии",
+          "nextStep": "Прочитать условие комиссии на экране «Комиссия»"
+        }
+      ],
+      "practicalDecision": {
+        "key": "unknown",
+        "label": "Пока нельзя решить — не хватает данных",
+        "reason": "Часть требований или действий пока нельзя подтвердить по доступным материалам."
+      }
+    },
+    "expectedCsv": "\"Тип записи\",\"Экран\",\"Требование паспорта\",\"Проверка\",\"Критерий\",\"Исходный текст\",\"Наблюдение / основание\",\"Уверенность\",\"Следующее действие\",\"Вариант замены\",\"Статус\",\"Повтор\"\r\n\"Короткий итог\",\"\",\"\",\"\",\"\",\"Проверка карточного сценария\",\"Запуск 2 · 06.12.2026 · проверено 0 из 2 экранов\",\"\",\"\",\"\",\"Пока нельзя решить — не хватает данных\",\"\"\r\n\"Решение\",\"\",\"\",\"\",\"\",\"\",\"Часть требований или действий пока нельзя подтвердить по доступным материалам.\",\"\",\"\",\"\",\"Нужна редакторская проверка\",\"\"\r\n\"Покрытие\",\"\",\"\",\"Общее\",\"\",\"\",\"Проверено экранов: 0 из 2\",\"\",\"\",\"\",\"нет\",\"\"\r\n\"Ограничение проверки\",\"\",\"\",\"\",\"\",\"\",\"Нет общего снимка\",\"\",\"\",\"\",\"Не проверено\",\"\"\r\n\"Требование паспорта\",\"Подключение карты\",\"Назвать действие кнопки\",\"Покрытие требования\",\"\",\"\",\"Нет общего снимка · Не подтверждено: Нельзя связать текст со сценарием\",\"\",\"Получить общий снимок секции\",\"\",\"не проверено · данных недостаточно\",\"\"\r\n\"Требование паспорта\",\"Подключение карты\",\"Назвать клиента\",\"Покрытие требования\",\"\",\"\",\"Нет общего снимка · Не подтверждено: Нельзя связать текст со сценарием\",\"\",\"Получить общий снимок секции\",\"\",\"не проверено · данных недостаточно\",\"\"\r\n\"Требование паспорта\",\"Комиссия\",\"Объяснить комиссию до подключения\",\"Покрытие требования\",\"\",\"\",\"Текст условия не читается · Не подтверждено: Не подтверждён размер комиссии\",\"\",\"Прочитать условие комиссии на экране «Комиссия»\",\"\",\"не проверено · данных недостаточно\",\"\"\r\n\"Основание решения\",\"\",\"\",\"Важное требование паспорта пока подтверждено не полностью\",\"Требование «Назвать клиента» (не проверено); экран: Подключение карты\",\"\",\"Нет общего снимка · Неизвестно: Нельзя связать текст со сценарием\",\"\",\"Получить общий снимок секции\",\"\",\"Нужна редакторская проверка\",\"\"\r\n\"Основание решения\",\"\",\"\",\"Важное требование паспорта пока подтверждено не полностью\",\"Требование «Объяснить комиссию до подключения» (не проверено); экран: Комиссия\",\"\",\"Текст условия не читается · Неизвестно: Не подтверждён размер комиссии\",\"\",\"Прочитать условие комиссии на экране «Комиссия»\",\"\",\"Нужна редакторская проверка\",\"\"\r\n\"Статус экрана\",\"Подключение карты\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"Не проверен\",\"\"\r\n\"Статус экрана\",\"Комиссия\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"Не проверен\",\"\"\r\n\"Что сделать дальше\",\"\",\"\",\"\",\"\",\"\",\"Получить общий снимок секции\",\"\",\"\",\"\",\"Требуется\",\"\"\r\n\"Что сделать дальше\",\"\",\"\",\"\",\"\",\"\",\"Прочитать условие комиссии на экране «Комиссия»\",\"\",\"\",\"\",\"Требуется\",\"\"\r\n\"С прошлого запуска\",\"\",\"\",\"Итоги\",\"\",\"\",\"По рекомендации: 0; по-своему: 0; не исправлено: 0; новых: 0\",\"\",\"\",\"\",\"\",\"\"\r\n\"Статистика рекомендаций\",\"\",\"\",\"Накопительно\",\"\",\"\",\"Всего: 3; по рекомендации: 0; по-своему: 0; не исправлено: 0\",\"\",\"\",\"\",\"\",\"\"\r\n\"История запуска\",\"\",\"\",\"Запуск 1\",\"\",\"\",\"Дата: 05.12.2026; замечаний с высоким приоритетом: 0; с умеренным: 3; требуют иных изменений: 0\",\"\",\"\",\"\",\"Нужна редакторская проверка\",\"\""
+  }
+]

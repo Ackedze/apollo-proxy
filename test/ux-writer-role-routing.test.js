@@ -60,7 +60,13 @@ for(const provider of ['openrouter','codex','claude'])test('ordinary '+provider+
  if(${provider==='openrouter'})globalThis.fetch=async(url,request)=>{
   const assert=require('node:assert/strict'),body=JSON.parse(request.body);assert.equal(url,'https://openrouter.ai/api/v1/chat/completions');assert.equal(request.headers.Authorization,'Bearer fake-role-key');
   assert.equal(body.model,require(${JSON.stringify(path.resolve(__dirname,'../src/skills/ux-writer/openrouter'))}).MODEL);
-  const result=require(${JSON.stringify(responder)})(body.messages[0].content,body.response_format.json_schema.schema,[]);
+  const fs=require('node:fs'),p=require('node:path'),content=body.messages[0].content,captures=[],args=[];
+  let prompt=Array.isArray(content)?content[0].text:content;
+  if(Array.isArray(content))for(let i=1;i<content.length;i++)if(content[i].type==='image_url'){
+   const file=p.join(${JSON.stringify(root)},'or-image-'+i+'.png');fs.writeFileSync(file,Buffer.from(content[i].image_url.url.slice(22),'base64'));captures.push({scopeNodeId:content[i-1].text.split(' ').at(-1),file});args.push('--image',file);
+  }
+  if(captures.length)prompt+='\\nSCREEN_IMAGES='+JSON.stringify(captures);
+  const result=require(${JSON.stringify(responder)})(prompt,body.response_format.json_schema.schema,args);
   const invalidFinal=!body.response_format.json_schema.schema.required.includes('roles')&&require('node:fs').existsSync(${JSON.stringify(badFinal)})&&require('node:fs').readFileSync(${JSON.stringify(badFinal)},'utf8')==='invalid-json';
   return Response.json({choices:[{finish_reason:'stop',message:{content:invalidFinal?'private-final-not-json':JSON.stringify(result)}}],usage:{prompt_tokens:10,completion_tokens:3,prompt_tokens_details:{cached_tokens:2}}});
  };
@@ -80,7 +86,7 @@ for(const provider of ['openrouter','codex','claude'])test('ordinary '+provider+
    }
    await new Promise(resolve=>setTimeout(resolve,10));({run}=await(await fetch(base+'/v1/analyze/codex/runs/'+run.id)).json());
   }
-  assert(!['queued','running'].includes(run.status));assert.equal(approvals,provider==='openrouter'&&report.facts.texts.some(t=>!report.facts.scopes.find(s=>s.nodeId===t.scopeNodeId).overlay)?1:0);return run;
+  assert(!['queued','running'].includes(run.status));assert.equal(approvals,provider==='openrouter'&&report.facts.texts.some(t=>!report.facts.scopes.find(s=>s.nodeId===t.scopeNodeId).overlay||report.facts.overlayScreens?.some(image=>image.scopeNodeId===t.scopeNodeId))?1:0);return run;
  }
  const retired=await fetch(base+'/v1/analyze/codex/runs',{method:'POST',headers,body:JSON.stringify({report,editorialNative:{schemaVersion:'apollo.ux-writer-native.v1'}})});assert.equal(retired.status,400);assert.equal((await retired.json()).error,'EDITORIAL_NATIVE_RETIRED');assert.deepEqual(readEvents(),[]);assert.equal((await fetch(base+'/v1/editorial/ux-writer/status')).status,404);
  const completed=await start();assert.equal(completed.status,'completed',JSON.stringify(completed.error));assert.deepEqual(readEvents().map(e=>e.stage),['roles','checker','analysis']);
@@ -110,7 +116,6 @@ for(const provider of ['openrouter','codex','claude'])test('ordinary '+provider+
  report.facts.overlayScreens=[{scopeNodeId:'11:1',image:require('./fixtures/editorial-4cb3.json').passport.request.images[0].image}];
  for(const [i,row]of report.facts.texts.entries()){row.x=i*20;row.y=i*40;}
  const overlay=await start();assert.equal(overlay.status,'completed',JSON.stringify(overlay.error));
- if(provider==='openrouter'){assert.equal(overlay.validation.coverage.status,'partial');assert.deepEqual(readEvents(),[]);assert.deepEqual(overlay.editorialCheck,{attempts:0,completed:0,inputTexts:0});}
- else{assert.deepEqual(readEvents().map(e=>e.stage),['roles','checker','analysis']);assert.deepEqual(readEvents()[1].roles,['']);assert.equal(overlay.validation.excludedTextCount,2);assert.equal(overlay.validation.coverage.status,'complete');assert(overlay.validation.coverageNotes.length);assert.deepEqual(overlay.editorialCheck,{attempts:1,completed:1,inputTexts:1});}
+ assert.deepEqual(readEvents().map(e=>e.stage),['roles','checker','analysis']);assert.deepEqual(readEvents()[1].roles,['']);assert.equal(overlay.validation.excludedTextCount,2);assert.equal(overlay.validation.coverage.status,'complete');assert(overlay.validation.coverageNotes.length);assert.deepEqual(overlay.editorialCheck,{attempts:1,completed:1,inputTexts:1});
 
 });

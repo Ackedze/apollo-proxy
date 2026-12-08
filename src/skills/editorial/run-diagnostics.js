@@ -90,9 +90,28 @@ function checkObserver(counts,view) {
   };
 }
 function roleObserver(view) {
+  let attempt;
   return event=>{
-    if(event?.status==='prepared')return metadata(view,event);
+    if(event?.status==='prepared'){attempt=null;return metadata(view,event);}
     if(!view?.steps.some(row=>row.phase==='role_assignment'))return;
+    if(event?.status==='response'&&event.attempt){
+      view.roleAttempts??=[];
+      const number=(view.roleAttempts.at(-1)?.attempt||view.roleAttemptsDropped||0)+1;
+      attempt={attempt:number,...event.attempt};view.roleAttempts.push(attempt);
+      if(view.roleAttempts.length>32){view.roleAttempts.shift();view.roleAttemptsDropped=(view.roleAttemptsDropped||0)+1;}
+    }
+    if(attempt&&['completed','failed'].includes(event?.status)){
+      if(event.accepted){
+        attempt.accepted={};attempt.acceptedCounts={};
+        for(const [field,rows]of Object.entries(event.accepted)){
+          attempt.accepted[field]=rows.slice(0,1000);attempt.acceptedCounts[field]=rows.length;
+          if(rows.length>1000)attempt.truncated=true;
+        }
+      }
+      if(event.rejected)attempt.rejected=event.rejected;
+      if(safeInt(event.rejectedCount)){attempt.rejectedCount=event.rejectedCount;if(event.rejectedCount>(event.rejected?.length||0))attempt.truncated=true;}
+      attempt.status=event.status;
+    }
     if(event?.status==='completed')step(view,'role_assignment','completed');
     else if(event?.status==='failed'){
       step(view,'role_assignment','failed',event.code);
@@ -100,5 +119,22 @@ function roleObserver(view) {
     }
   };
 }
+function finalNodeBinding(view,raw,request){
+  if(!view||!request.original)return;
+  const nodes=new Set(request.texts.map(row=>row.node)),rows=raw?.findings;
+  const item={scopeNodeIds:request.scopes.map(row=>row.nodeId),inputNodeCount:nodes.size,responseState:!raw||!Object.hasOwn(raw,'findings')?'missing':Array.isArray(rows)?'array':'invalid',inScopeFindingCount:0,rejectedCount:0,rejected:[]};
+  if(Array.isArray(rows)){
+    item.receivedFindingCount=rows.length;
+    for(const [index,row]of rows.entries()){
+      if(nodes.has(row?.nodeId)){item.inScopeFindingCount++;continue;}
+      const validId=typeof row?.nodeId==='string'&&row.nodeId.length<=2048&&/^I?\d+:\d+(?:;I?\d+:\d+)*$/.test(row.nodeId);
+      item.rejectedCount++;
+      if(item.rejected.length<1000)item.rejected.push({findingNumber:index+1,...(validId?{nodeId:row.nodeId}:{}),reason:validId?'not-in-current-screen-input':'invalid-node-id-format'});
+    }
+    if(item.rejectedCount>item.rejected.length)item.truncated=true;
+  }
+  view.finalNodeBindings??=[];view.finalNodeBindings.push(item);
+  if(view.finalNodeBindings.length>32){view.finalNodeBindings.shift();view.finalNodeBindingsDropped=(view.finalNodeBindingsDropped||0)+1;}
+}
 
-module.exports={SCHEMA,create,metadata,step,finish,validationFailure,safeFailure,jsonFailure,checkObserver,roleObserver};
+module.exports={SCHEMA,create,metadata,step,finish,validationFailure,safeFailure,jsonFailure,checkObserver,roleObserver,finalNodeBinding};

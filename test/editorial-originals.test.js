@@ -205,7 +205,7 @@ test('original UX fallback, default rule and hygiene survive without model findi
   } finally { if(previous===undefined) delete process.env.APOLLO_UX_WRITER_PYTHON;else process.env.APOLLO_UX_WRITER_PYTHON=previous; }
 });
 
-test('combined individual replacement is checked by original code and keeps bulk disabled',async t => {
+test('combined individual proposal remains owned by the original executor and keeps bulk disabled',async t => {
   const f=fixture(t),report={facts:{scopes:[{nodeId:'11:1',name:'Перевод',overlay:false,width:800}],texts:[{
     node:{id:'31:1',name:'Description'},text:'Для  клиента',effectiveOpacity:1,scopeNodeId:'11:1',ancestors:[],owner:null}]}};
   const diagnostics=require('../src/skills/editorial/run-diagnostics'),trace=diagnostics.create('ux-writer-v2'),counts={attempts:0,completed:0,inputTexts:0};
@@ -215,9 +215,9 @@ test('combined individual replacement is checked by original code and keeps bulk
   const prepared=await ux.prepare(report,'desktop',f.release,f.runtime,undefined,fixtureRoles,{onCheck:diagnostics.checkObserver(counts,trace)}),source=prepared.request.sources.find(s=>s.path==='references/default.md');
   const heading=source.text.match(/^#{1,6} (.+)$/m)[1];
   const result=await ux.finalizeResult({findings:[{nodeId:'31:1',priority:'warning',category:'Редполитика',message:'Контекстное уточнение.',replacement:'Для нового клиента',group:'Ясность',sources:[{path:source.path,ruleId:heading}]}],screenFindings:[]},prepared);
-  assert.equal(result.findings.length,1);assert.equal(result.findings[0].replacement,'Для\u00a0нового клиента');
+  assert.equal(result.findings.length,1);assert.equal(result.findings[0].replacement,'Для нового клиента');
   assert.equal(result.findings[0].bulkApplicable,false);assert.equal(result.findings[0].primaryGroup.label,'Ясность');
-  assert.deepEqual(calls,[1,1]);assert.deepEqual(counts,{attempts:1,completed:1,inputTexts:1});
+  assert.deepEqual(calls,[1]);assert.deepEqual(counts,{attempts:1,completed:1,inputTexts:1});
 });
 
 test('actual primary diagnostics count completed Python before a later source guard, never before preflight',async t=>{

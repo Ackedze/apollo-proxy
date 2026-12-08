@@ -61,7 +61,7 @@ function createApproval(controlKey, timeoutMs = 60000) {
   };
 }
 
-async function request(endpoint, { key, body, timeout, transport, cancellation,onRequest }) {
+async function request(endpoint, { key, body, timeout, transport, cancellation,onRequest, reviewerVisual }) {
   if (typeof key !== 'string' || !/^[!-~]{1,512}$/.test(key)) {
     throw failure('OPENROUTER_KEY_REQUIRED', 'Подключите API-ключ OpenRouter в настройках прокси.', 503);
   }
@@ -78,6 +78,8 @@ async function request(endpoint, { key, body, timeout, transport, cancellation,o
     if (!response.ok) {
       await response.body?.cancel().catch(() => {});
       const status = response.status;
+      if (reviewerVisual && status === 413)
+        throw failure('OPENROUTER_REQUEST_TOO_LARGE', 'OpenRouter отклонил запрос из-за его размера.', status);
       if (status === 401 || status === 403) {
         throw failure('OPENROUTER_KEY_REJECTED', 'OpenRouter отклонил ключ. Проверьте или замените его в настройках прокси.', status);
       }
@@ -85,10 +87,13 @@ async function request(endpoint, { key, body, timeout, transport, cancellation,o
       if (status === 429) throw failure('OPENROUTER_RATE_LIMIT', 'Слишком много запросов к OpenRouter. Повторите позже.', 429);
       throw failure('OPENROUTER_UNAVAILABLE', 'OpenRouter не смог обработать запрос. Повторите позже.');
     }
-    return JSON.parse((await readBytes(response, 1024 * 1024)).toString('utf8'));
+    const maxBytes=reviewerVisual?require('node:buffer').constants.MAX_STRING_LENGTH:1024*1024;
+    return JSON.parse((await readBytes(response,maxBytes)).toString('utf8'));
   } catch (error) {
     cancellation?.throwIfAborted();
     if (error.code?.startsWith?.('OPENROUTER_')) throw error;
+    if (reviewerVisual && ['HTTP_BODY_TOO_LARGE','ERR_STRING_TOO_LONG','ERR_BUFFER_TOO_LARGE'].includes(error.code))
+      throw failure('OPENROUTER_RESPONSE_TOO_LARGE','Ответ OpenRouter превышает возможности считывания.',502);
     if (deadline?.aborted) throw failure('OPENROUTER_TIMEOUT', 'OpenRouter не ответил вовремя. Повторите запрос.', 504);
     throw failure('OPENROUTER_UNAVAILABLE', 'Не удалось получить ответ OpenRouter. Проверьте подключение.');
   }
@@ -101,7 +106,7 @@ async function checkKey(key, transport = fetch) {
   }
 }
 
-async function completeStructured({ key, prompt, images, onUsage, transport = fetch, cancellation, format, timeout = 120_000,
+async function completeStructured({ key, prompt, images, onUsage, transport = fetch, cancellation, format, timeout = 120_000, reviewerVisual,
   system, tools, executeTool, assertCurrent, toolChoice, onFinal,onRequest }) {
   const content = images?.length ? [{type:'text',text:prompt}, ...images.flatMap(({id,url}) => [
     {type:'text',text:'Скриншот экрана ' + id}, {type:'image_url',image_url:{url}},
@@ -123,7 +128,7 @@ async function completeStructured({ key, prompt, images, onUsage, transport = fe
     if(requiredTool!==undefined&&requiredTool!=='required'&&!names.has(requiredTool))throw failure('OPENROUTER_TOOLS_INVALID','Некорректный обязательный инструмент.');
     cancellation?.throwIfAborted();await assertCurrent?.();
     const response = await request('/chat/completions', {
-      key, transport, timeout, cancellation,onRequest,
+      key, transport, timeout, cancellation,onRequest,reviewerVisual,
       body: {
       model: MODEL,
       messages,

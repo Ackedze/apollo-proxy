@@ -34,6 +34,15 @@ function invalidResult(reason, context, field) {
 }
 
 function validateCapture(report) {
+  if (Object.hasOwn(report?.facts || {}, 'pendingScopes')) {
+    const pending=report.facts.pendingScopes;
+    if (!Array.isArray(pending) || !pending.length || !Array.isArray(report.facts.scopes) || report.facts.scopes.length ||
+        !Array.isArray(report.facts.texts) || report.facts.texts.length || new Set(pending.map(s=>s?.nodeId)).size!==pending.length ||
+        pending.some(s=>!require('../editorial/capture').exact(s,['nodeId','name','width']) ||
+          !require('../editorial/capture').id(s.nodeId) || typeof s.name!=='string' || !Number.isFinite(s.width) || s.width<0))
+      return 'Invalid UX-writer screen discovery.';
+    return null;
+  }
   const scopes = report?.facts?.scopes;
   if (!Array.isArray(scopes) || !scopes.length) return 'UX-writer requires selected scopes.';
   const ids = new Set();
@@ -489,10 +498,10 @@ function validateResult(result, prepared) {
     }
   }
   const seen = new Map();
+  const executorNodes = new Set();
   const findings = [];
   const replacementConflicts = new Set();
   const contextualNodes = new Set();
-  const informationalDecisions = new Set();
   const priorities = { error: 2, warning: 1, info: 0 };
   let unsupported = 0;
   const rejectedSourceNodes = new Set();
@@ -510,7 +519,7 @@ function validateResult(result, prepared) {
         typeof row.category!=='string'||!row.category.trim()?'category':typeof row.message!=='string'||!row.message.trim()?'message':'replacement';
       invalidResult('invalid-finding-fields', { findingIndex, ...(prepared.request.original?{field}:{}) },field);
     }
-    if (prepared.request.original && !formal && (typeof row.group !== 'string' || !row.group.trim())) invalidResult('missing-primary-group',{findingIndex});
+
     if (!Array.isArray(row.sources) || !row.sources.length) invalidResult('missing-sources', { findingIndex });
     if (!nodes.has(row.nodeId)) {
       if (row.sources.some(source => typeof source?.path !== 'string' || typeof source.ruleId !== 'string')) {
@@ -519,7 +528,8 @@ function validateResult(result, prepared) {
       unbound += 1;
       continue;
     }
-    const sources = row.sources.map(source => {
+    const sources = row.sources.map(rawSource => {
+      const source=prepared.request.original ? {...rawSource,path:require('../editorial/ux-roles').resourcePath(sourceText,rawSource?.path)||rawSource?.path} : rawSource;
       if(scopeSources&&!formal&&!['SKILL.md',RULES,GLOSSARY].includes(source?.path)&&!scopeSources.get(scopeByNode.get(row.nodeId))?.has(source?.path))return null;
       if(prepared.request.original && source?.path === GLOSSARY) {
         return checkedGlossary.get(row.nodeId)?.has(source.ruleId) ? {path:GLOSSARY,ruleId:source.ruleId} : null;
@@ -527,7 +537,7 @@ function validateResult(result, prepared) {
       if (source?.path === RULES) {
         return checkedRules.get(row.nodeId)?.has(source.ruleId) ? { path: RULES, ruleId: source.ruleId } : null;
       }
-      const ruleId = resolveRuleId(sourceText.get(source?.path), source?.ruleId);
+      const ruleId = prepared.request.original ? sourceText.has(source?.path)&&typeof source?.ruleId==='string'&&source.ruleId.trim()?source.ruleId:null : resolveRuleId(sourceText.get(source?.path), source?.ruleId);
       return ruleId === null ? null : { ...source, ruleId };
     });
     if (sources.includes(null)) {
@@ -537,21 +547,17 @@ function validateResult(result, prepared) {
     }
     // Preserve result order while keeping a pure mechanical echo owned by the checker.
     const fixed = autofixes.get(row.nodeId);
-    const codeOwned = !formal && fixed && sources.every(source => source.path === RULES && source.ruleId === fixed.rule)
+    const codeOwned = !formal && fixed && (!prepared.request.original || row.replacement===fixed.fixed_text && row.priority===({'🔴':'error','🟡':'warning','ℹ️':'info'}[fixed.severity])) && sources.every(source => source.path === RULES && source.ruleId === fixed.rule)
       ? formalFindings.find(finding => finding.nodeId === row.nodeId && finding.sources[0].ruleId === fixed.rule) : null;
     if (!formal && !codeOwned) contextualNodes.add(row.nodeId);
     if (seen.has(row.nodeId) && !formal) {
       duplicates += 1;
       continue;
     }
-    if (prepared.request.original && !formal && row.priority === 'info' && row.replacement === null &&
-        sources.some(source => source.path !== RULES && source.path !== GLOSSARY)) {
-      informationalDecisions.add(row.nodeId);
-    }
     let replacement = row.replacement;
     if (replacement !== null) {
       const fix = autofixes.get(row.nodeId);
-      if (fix) {
+      if (fix && !prepared.request.original) {
         const citesFix = source => source.path === RULES && source.ruleId === fix.rule;
         if (sources.every(citesFix) || (sources.some(citesFix) &&
             comparableTypography(replacement) === comparableTypography(fix.fixed_text))) {
@@ -564,8 +570,7 @@ function validateResult(result, prepared) {
       }
     }
     if (formal && seen.has(row.nodeId)) {
-      // The original executor has deferred this layer after applying its source hierarchy.
-      if (informationalDecisions.has(row.nodeId)) continue;
+      if (prepared.request.original && executorNodes.has(row.nodeId)) continue;
       const existing = seen.get(row.nodeId);
       existing.message = [...new Set([...existing.message.split('\n'), ...row.message.split('\n')])].join('\n');
       existing.category = [...new Set([...existing.category.split(' · '), row.category])].join(' · ');
@@ -574,15 +579,14 @@ function validateResult(result, prepared) {
         if (!existing.sources.some(item => item.path === source.path && item.ruleId === source.ruleId)) existing.sources.push(source);
       }
       if (replacement !== null && !replacementConflicts.has(row.nodeId)) {
-        if (prepared.request.original && prepared.verifiedReplacementIds?.has(row.nodeId) && contextualNodes.has(row.nodeId)) {
-          // Original checker verified the complete contextual proposal; it remains individual.
-        } else if (existing.replacement !== null && existing.replacement !== replacement) {
+        if (existing.replacement !== null && existing.replacement !== replacement) {
           existing.replacement = null;
           replacementConflicts.add(row.nodeId);
         } else existing.replacement = replacement;
       }
     } else {
-      const finding = { ...(codeOwned || row), ...(prepared.request.original && !formal ? {group:row.group} : {}), replacement, sources };
+      const finding = { ...(!prepared.request.original && codeOwned || row), ...(prepared.request.original && !formal ? {group:row.group} : {}), replacement, sources };
+      if (!formal) executorNodes.add(row.nodeId);
       seen.set(row.nodeId, finding);
       findings.push(finding);
     }
@@ -622,14 +626,27 @@ function validateResult(result, prepared) {
   const output = { skillId: ID, skillVersion: prepared.version, releaseId: prepared.releaseId,
     ...(prepared.excludedTextCount ? { excludedTextCount: prepared.excludedTextCount } : {}),
     ...(prepared.unresolvedExclusionCount ? { unresolvedExclusionCount: prepared.unresolvedExclusionCount } : {}),
-    unverifiedTexts: (prepared.unverifiedTexts || []).filter(row => !issueNodes.has(row.nodeId)),
+    unverifiedTexts: prepared.request.original ? prepared.unverifiedTexts || [] : (prepared.unverifiedTexts || []).filter(row => !issueNodes.has(row.nodeId)),
     coverageGaps, findings };
   return prepared.request.original ? require('../editorial/ux-writer').decorate(output,result,prepared,resolveRuleId,rejectedSourceNodes) : output;
 }
 
 async function finalizeResult(result,prepared) {
-  if(prepared.request.original) result=await require('../editorial/ux-writer').verifyReplacements(result,prepared);
+
   return validateResult(result,prepared);
 }
+function resultSchema(prepared){
+  const schema=JSON.parse(fs.readFileSync(prepared.schema||SCHEMA,'utf8'));
+  if(!prepared.request.original)return schema;
+  const nodes=[...new Set(prepared.request.texts.map(row=>row.node))];
+  if(nodes.length)schema.properties.findings.items.properties.nodeId.enum=nodes;
+  else schema.properties.findings.maxItems=0;
+  if(schema.properties.screenFindings){
+    const scopes=prepared.request.scopes.map(row=>row.nodeId);
+    if(scopes.length)schema.properties.screenFindings.items.properties.scopeNodeId.enum=scopes;
+    else schema.properties.screenFindings.maxItems=0;
+  }
+  return schema;
+}
 
-module.exports = { finalizeResult, ID, REPORT_KIND, PACKAGE_SCHEMA, EXECUTOR, ROUTES, GLOSSARY, RULES, ROLE_MAPPING, EXCLUSIONS, BASE, SCHEMA, prepare, buildInvocation, buildPrompt, validateCapture, validateResult, roleOf, replacementChecker };
+module.exports = { finalizeResult,resultSchema, ID, REPORT_KIND, PACKAGE_SCHEMA, EXECUTOR, ROUTES, GLOSSARY, RULES, ROLE_MAPPING, EXCLUSIONS, BASE, SCHEMA, prepare, buildInvocation, buildPrompt, validateCapture, validateResult, roleOf, replacementChecker };
