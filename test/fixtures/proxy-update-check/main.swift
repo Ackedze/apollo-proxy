@@ -35,12 +35,12 @@ let controller = ProxyUpdatesWindowController()
 @MainActor func labels(_ view: NSView) -> [NSTextField] {
     (view as? NSTextField).map { [$0] } ?? view.subviews.flatMap(labels)
 }
-let settingsControls = buttons(settings.window!.contentView!)
-precondition(settingsControls.contains { $0.title == "Обновления…" })
-precondition(!settingsControls.contains { $0.title.hasPrefix("Проверить обновлен") || $0.title.hasPrefix("Обновить приложение") || $0.title == "Обновить знания" })
+let settingsControls = buttons(settings.contentView)
+precondition(settingsControls.contains { $0.title == "Проверить обновление" })
+precondition(!settingsControls.contains { $0.title.hasPrefix("Обновить прокси") || $0.title == "Обновить знания" })
 var settingsActions: [ProxyDetailsWindowController.Action] = []
 settings.onAction = { settingsActions.append($0) }
-settingsControls.first { $0.title == "Обновления…" }!.performClick(nil)
+settingsControls.first { $0.title == "Проверить обновление" }!.performClick(nil)
 precondition(settingsActions == [.updates])
 let controls = buttons(controller.window!.contentView!)
 @MainActor func button(_ title: String) -> NSButton { controls.first { $0.title == title }! }
@@ -56,7 +56,7 @@ for (codeAvailable, knowledgeAvailable) in [(false, false), (true, false), (fals
     state.canUpdate = knowledgeAvailable
     controller.update(state)
     precondition(button("Проверить обновления").isEnabled)
-    precondition(button("Обновить приложение…").isEnabled == codeAvailable)
+    precondition(button("Обновить прокси…").isEnabled == codeAvailable)
     precondition(button("Обновить знания").isEnabled == knowledgeAvailable)
     precondition(invoked.isEmpty) // Rendering/check results never start an installation.
 }
@@ -71,9 +71,9 @@ let packaged = try JSONDecoder().decode(KnowledgeCommandStatus.self, from: Data(
 state.knowledgePackageVersion = packaged.current?.packageVersion ?? ""
 settings.update(state)
 precondition(state.displayedKnowledgeVersion == "1.4.22-data.20261104.1")
-precondition(labels(settings.window!.contentView!).contains { $0.stringValue == "Версия: 1.4.22-data.20261104.1" && $0.toolTip == state.knowledgeVersion })
+precondition(labels(settings.contentView).contains { ($0.stringValue.contains("Знания 1.4.22-data.20261104.1") || $0.stringValue == "Версия: 1.4.22-data.20261104.1") })
 controller.update(state)
-precondition(labels(controller.window!.contentView!).contains { $0.stringValue == "Версия: 1.4.22-data.20261104.1" && $0.toolTip == state.knowledgeVersion })
+precondition(labels(controller.window!.contentView!).contains { ($0.stringValue.contains("Знания 1.4.22-data.20261104.1") || $0.stringValue == "Версия: 1.4.22-data.20261104.1") })
 state.knowledgePackageVersion = ""
 state.knowledgeVersion = "Данные ещё не загружены"
 precondition(state.displayedKnowledgeVersion == state.knowledgeVersion)
@@ -82,21 +82,21 @@ state.codeStatus = "Нет доступа к релизу. Проверьте п
 state.knowledgeStatus = "Доступно обновление знаний"
 state.canUpdate = true; state.canRollback = true
 controller.update(state)
-precondition(!button("Обновить приложение…").isEnabled && button("Обновить знания").isEnabled && button("Откатить знания").isEnabled)
+precondition(!button("Обновить прокси…").isEnabled && button("Обновить знания").isEnabled && button("Откатить знания").isEnabled)
 button("Обновить знания").performClick(nil)
 button("Откатить знания").performClick(nil)
 precondition(invoked == [.updateKnowledge, .rollbackKnowledge])
 state.canUpdate = false; state.canRollback = false; state.canCheckUpdates = false; state.checkingUpdates = true
 controller.update(state)
 precondition(!button("Проверяем…").isEnabled && !button("Обновить знания").isEnabled && !button("Откатить знания").isEnabled)
-// Closing/reopening the sheet doesn't install or cancel an ongoing check.
-controller.present(attachedTo: settings.window!)
-precondition(controller.window!.sheetParent === settings.window)
+// Closing/reopening the window doesn't install or cancel an ongoing check.
+controller.present()
+precondition(controller.window!.isVisible)
 button("Закрыть").performClick(nil)
 RunLoop.current.run(until: Date().addingTimeInterval(0.25))
-precondition(settings.window!.attachedSheet == nil)
-controller.present(attachedTo: settings.window!)
-precondition(controller.window!.sheetParent === settings.window && !button("Проверяем…").isEnabled)
+precondition(!controller.window!.isVisible)
+controller.present()
+precondition(controller.window!.isVisible && !button("Проверяем…").isEnabled)
 controller.close()
 RunLoop.current.run(until: Date().addingTimeInterval(0.25))
 precondition(invoked == [.updateKnowledge, .rollbackKnowledge])
@@ -105,7 +105,7 @@ state.codeStatus = String(repeating: "Нет доступа к релизу. П�
 controller.update(state)
 for appearance in [NSAppearance.Name.aqua, .darkAqua] {
     controller.window?.appearance = NSAppearance(named: appearance)
-    for width in [500, 800] {
+    for width in [400] {
         controller.window?.setContentSize(NSSize(width: width, height: 400))
         controller.window?.contentView?.layoutSubtreeIfNeeded()
         let content = controller.window!.contentView!

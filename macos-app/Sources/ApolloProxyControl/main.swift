@@ -74,6 +74,9 @@ final class ProxyManager: NSObject {
     private let figmaConnection = FigmaConnectionController()
     private let codexInstaller = CodexCLIInstaller()
     private var openRouterKey = OpenRouterConnection.loadKey(enabled: UserDefaults.standard.bool(forKey: OpenRouterConnection.enabledPreference))
+    private var lastEditorialConfiguration: String?
+    private var editorialConfigurationPending = false
+    private var editorialModel: String { OpenRouterConnection.editorialModel }
     private var openRouterStatus: String?
     private var openRouterChecking = false
     private var openRouterRestartPending = false
@@ -178,7 +181,11 @@ final class ProxyManager: NSObject {
 
     func setupStatusItem(autoStartProxy: Bool = false) {
         statusItem.button?.title = "AP:Off"
-        statusItem.menu = menu
+        if let button = statusItem.button {
+            button.target = self
+            button.action = #selector(toggleSettingsPopover)
+            button.sendAction(on: [.leftMouseUp, .rightMouseUp])
+        }
         do {
             try ensureProxyInstalled()
             knowledgeRuntime = try knowledgeCommandRunner().runSynchronously("ensure")
@@ -223,6 +230,15 @@ final class ProxyManager: NSObject {
         if snapshot.modelLoading { snapshot.modelMessage = "Загружаем список моделей…" }
         else if provider == .codex && !modelCatalogError.isEmpty { snapshot.modelMessage = modelCatalogError }
         snapshot.version = applicationVersion()
+        if case .authorized = agentAuthStatus { snapshot.authorizationReady = true }
+        if case .available(let version) = appUpdater.state {
+            snapshot.appUpdateAvailable = true; snapshot.appAvailableVersion = version
+        }
+        if case .current = appUpdater.state { snapshot.appUpdateCurrent = true }
+        if case .upToDate = knowledgeUpdateStatus { snapshot.knowledgeUpdateCurrent = true }
+        if case .updateAvailable(let version) = knowledgeUpdateStatus {
+            snapshot.knowledgeUpdateAvailable = true; snapshot.knowledgeAvailableVersion = version
+        }
         snapshot.apolloURL = readConfiguredApolloURL() ?? defaultApolloURL
         snapshot.knowledgeSource = readConfiguredKnowledgeSource()
         snapshot.knowledgeVersion = (isExternalProxyRunning ? healthSnapshot?.knowledgeVersion : nil)
@@ -274,10 +290,14 @@ final class ProxyManager: NSObject {
         if case .authorized = agentAuthStatus { snapshot.canRefreshModels = snapshot.canChangeAgent }
         snapshot.figmaState = figmaConnection.state
         snapshot.figmaBusy = figmaConnection.isRunning
+        snapshot.openRouterModel = editorialModel
+        snapshot.openRouterModels = OpenRouterConnection.editorialModels
         snapshot.openRouterEnabled = openRouterEnabled
         snapshot.openRouterHasKey = openRouterKey != nil
         snapshot.openRouterEditable = canChangeOpenRouter
         snapshot.openRouterChecking = openRouterChecking
+        snapshot.openRouterConnected = openRouterEnabled && openRouterKey != nil && !openRouterChecking && !openRouterRestartPending
+            && (openRouterStatus == nil || openRouterStatus == "Подключён")
         snapshot.openRouterStatus = openRouterRestartPending ? "Настройка применится после перезапуска прокси." :
             (openRouterStatus ?? (openRouterKey == nil ? "Не подключён" : "Подключён"))
         if provider == .codex, case .authorized = agentAuthStatus {
@@ -344,6 +364,15 @@ final class ProxyManager: NSObject {
         if codeCommandRunning || updateCheck.isRunning || appUpdater.hasSession { startItem.isEnabled = false }
         if case .error = status { statusLineItem.title = "Ошибка прокси · подробнее в «О прокси»" }
         else { statusLineItem.title = snapshot.status }
+        switch status {
+        case .running: snapshot.serviceStatus = "Работает"; snapshot.serviceTone = .success
+        case .starting: snapshot.serviceStatus = "Запускается"; snapshot.serviceTone = .neutral
+        case .stopped: snapshot.serviceStatus = "Выключен"; snapshot.serviceTone = .neutral
+        case .error: snapshot.serviceStatus = "Ошибка"; snapshot.serviceTone = .error
+        }
+        if isStoppingIntentionally { snapshot.serviceStatus = "Останавливается" }
+        snapshot.serviceOn = status == .running
+        snapshot.canToggleService = canToggleService
         detailsController?.update(snapshot)
         updatesController?.update(snapshot)
     }
@@ -475,6 +504,7 @@ final class ProxyManager: NSObject {
                 self.refreshUI()
                 completion?(true)
                 if let observedProcess, health.supervisorPID == Int(observedProcess.processIdentifier), self.openRouterEnabled {
+                    self.syncEditorialConfiguration(process: observedProcess)
                     self.handleOpenRouterApproval(health, process: observedProcess)
                 }
                 if self.codeRestartPending && !self.codeCommandRunning {
@@ -1482,6 +1512,7 @@ final class ProxyManager: NSObject {
         task.standardOutput = pipe
         task.standardError = pipe
         var environment = OpenRouterConnection.workerEnvironment(ProcessInfo.processInfo.environment, enabled: openRouterEnabled)
+        environment["APOLLO_EDITORIAL_MVP_MODEL"] = editorialModel
         for key in ["CODEX_MODEL", "CLAUDE_MODEL"] { environment[key] = readEnvMap()?[key] ?? "" }
         if let binary = resolveAgentExecutableURL() { environment[selectedProvider.binaryKey] = binary.path }
         if let runtime = knowledgeRuntime,
@@ -1575,6 +1606,16 @@ final class ProxyManager: NSObject {
         agentAuthProcess == nil && !figmaConnection.isRunning && !codexInstaller.isRunning && !knowledgeCommandRunning &&
         !codeCommandRunning && !updateCheck.isRunning && !codeRestartPending && !pendingKnowledgeRestart &&
         !openRouterRestartPending && !openRouterChecking
+    }
+
+    private var canToggleService: Bool {
+        guard canInstallAppUpdate, !appUpdater.hasSession, !isStoppingIntentionally, !startRequest.pending,
+              !pendingProxyStartAfterAuthorization else { return false }
+        if let process {
+            return status == .running && process.isRunning &&
+                healthSnapshot?.supervisorPID == Int(process.processIdentifier)
+        }
+        return status != .running
     }
 
     private func prepareAppUpdate(completion: @escaping (Bool) -> Void) {
@@ -1690,8 +1731,7 @@ final class ProxyManager: NSObject {
 
     @objc private func checkUpdatesAction() {
         ensureDetailsController()
-        guard let parent = detailsController?.window else { return }
-        detailsController?.present()
+        detailsController?.close()
         if updatesController == nil {
             let controller = ProxyUpdatesWindowController()
             controller.onAction = { [weak self] action in
@@ -1708,7 +1748,7 @@ final class ProxyManager: NSObject {
             updatesController = controller
         }
         refreshUI()
-        updatesController?.present(attachedTo: parent)
+        updatesController?.present()
         checkForUpdates()
     }
 
@@ -1727,6 +1767,10 @@ final class ProxyManager: NSObject {
             controller.onAction = { [weak self] action in
                 guard let self else { return }
                 switch action {
+                case .toggleService:
+                    guard self.canToggleService else { self.refreshUI(); return }
+                    self.toggleProxyAction()
+                    self.refreshUI()
                 case .login: self.authorizeAgentAction()
                 case .checkAccess: self.checkAgentAccessAction()
                 case .connectFigma: self.manageFigmaConnection(login: true)
@@ -1747,6 +1791,13 @@ final class ProxyManager: NSObject {
             }
             controller.onProviderChange = { [weak self] provider in self?.selectAgent(provider) }
             controller.onModelChange = { [weak self] model in self?.selectModel(model) }
+            controller.onOpenRouterModelChange = { [weak self] model in
+                guard let self, OpenRouterConnection.editorialModels.contains(model) else { return }
+                UserDefaults.standard.set(model, forKey: OpenRouterConnection.modelPreference)
+                self.lastEditorialConfiguration = nil
+                if let process = self.process { self.syncEditorialConfiguration(process: process) }
+                self.refreshUI()
+            }
             controller.onOpenRouterToggle = { [weak self] enabled in self?.selectOpenRouter(enabled) }
             controller.onOpenRouterConnect = { [weak self] key in self?.verifyOpenRouter(newKey: key) }
             controller.onKnowledgeSourceChange = { [weak self] source in
@@ -1759,12 +1810,36 @@ final class ProxyManager: NSObject {
         }
     }
 
+    @objc private func toggleSettingsPopover() {
+        guard let button = statusItem.button else { return }
+        if let event = NSApp.currentEvent, event.type == .rightMouseUp {
+            NSMenu.popUpContextMenu(menu, with: event, for: button)
+        } else if detailsController?.popover.isShown == true {
+            detailsController?.close()
+        } else { showProxyDetailsAction() }
+    }
+
     @objc func showProxyDetailsAction() {
         ensureDetailsController()
         refreshUI()
-        detailsController?.present()
+        if let anchor = statusItem.button { detailsController?.present(relativeTo: anchor) }
         refreshModelCatalog()
         manageFigmaConnection(login: false)
+    }
+
+    private func syncEditorialConfiguration(process current: Process) {
+        let stamp = "\(current.processIdentifier):\(editorialModel):\(openRouterEnabled)"
+        guard !editorialConfigurationPending, stamp != lastEditorialConfiguration else { return }
+        editorialConfigurationPending = true
+        let model = editorialModel, key = openRouterKey, enabled = openRouterEnabled
+        Task {
+            defer { editorialConfigurationPending = false }
+            do {
+                try await OpenRouterConnection.configureEditorial(model: model, enabled: enabled, key: key, port: readPort(),
+                    supervisor: Int(current.processIdentifier), appSupport: appSupportURL)
+                if self.process === current { lastEditorialConfiguration = stamp }
+            } catch { /* The next health poll retries after startup. */ }
+        }
     }
 
     private func selectOpenRouter(_ enabled: Bool) {
@@ -1818,6 +1893,7 @@ final class ProxyManager: NSObject {
                 if newKey != nil {
                     try OpenRouterConnection.saveKey(key)
                     openRouterKey = key
+                    lastEditorialConfiguration = nil
                     detailsController?.clearOpenRouterKey()
                     applyOpenRouterConfiguration()
                 }

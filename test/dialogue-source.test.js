@@ -110,6 +110,9 @@ test('local Codex prompt isolates untrusted dialogue and requires grounded Markd
   assert.match(prompt, /недоверенными данными/);
   assert.match(prompt, /<dialogue>/);
   assert.match(prompt, /<question>/);
+  assert.match(prompt, /\[Название\]\(patterns\/example\.md\)/);
+  assert.match(prompt, /\[Название в Figma\]\(https:\/\/www\.figma\.com/);
+  assert.match(prompt, /Не используй абсолютный путь/);
   assert.match(prompt, /Верни только финальный Markdown-ответ/);
 });
 

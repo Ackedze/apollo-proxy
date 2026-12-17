@@ -128,8 +128,9 @@ async function testWorkspace({ c, l }) {
     catch (e) { if (e.code !== 'EEXIST') throw e; check(await fs.realpath(link) === await fs.realpath(source), 'RELEASE_TEST_COPY_CHANGED'); }
     const skills = path.join(root, 'shared/design-system_ab/apollo/skills');
     await fs.mkdir(skills, { recursive: true });
-    for (const row of await tree(c.skillsRoot)) {
-        const to = path.join(skills, path.relative(c.skillsRoot, row.path));
+    const sourceSkills = c.reviewerBundleRoot ? path.join(c.baseRelease, 'knowledge/data/design-system_ab/apollo/skills') : c.skillsRoot;
+    for (const row of await tree(sourceSkills)) {
+        const to = path.join(skills, path.relative(sourceSkills, row.path));
         await fs.mkdir(path.dirname(to), { recursive: true });
         if (!sync.existsSync(to)) await fs.copyFile(row.path, to, sync.constants.COPYFILE_EXCL);
         const actual = await pin(to); check(actual.sha256 === row.sha256, 'RELEASE_TEST_COPY_CHANGED');
@@ -141,6 +142,21 @@ async function consumers({ c, l }, releaseRoot, runtimeRoot) {
     const p = path.join(l.app, 'Contents/Resources/embedded-proxy');
     const catalog = require(path.join(p, 'src/skills/catalog')), api = require(path.join(p, 'src/data-release'));
     const manifest = await api.validateRelease(releaseRoot, { runtimeRoot });
+    let reviewerMvp;
+    if (c.reviewerBundleRoot) {
+        const reviewer = require(path.join(p, 'src/reviewer-mvp'));
+        const original = require(path.join(p, 'src/reviewer-mvp/bundle'));
+        const sourceBundle = original.readBundle(c.reviewerBundleRoot, api.readRuntime(runtimeRoot));
+        const selected = reviewer.create({ releaseRoot, runtimeRoot });
+        try {
+            const status = selected.status();
+            check(status.available && status.dataReleaseId === manifest.id
+                && status.mvpRevision === sourceBundle.mvpRevision
+                && status.skillsRevision === sourceBundle.skillsRevision, 'RELEASE_REVIEWER_MVP_DATA_UNAVAILABLE');
+            reviewerMvp = { releaseId: status.dataReleaseId, helperRevision: status.mvpRevision,
+                skillsRevision: status.skillsRevision, files: sourceBundle.files.length, origin: 'protected-data' };
+        } finally { selected.stop(); }
+    }
     const entries = [...catalog.generationPackages(releaseRoot, manifest), ...catalog.auditPackages(releaseRoot, manifest)];
     let projected = 0;
     for (const entry of entries) {
@@ -148,7 +164,8 @@ async function consumers({ c, l }, releaseRoot, runtimeRoot) {
         check(c.expected.skills[d.id] === d.version, 'RELEASE_SKILL_VERSION_INVALID');
         for (const name of ['manifest.json', ...d.files.map(x => x.path)]) {
             const bytes = await fs.readFile(path.join(releaseRoot, 'skills', d.id, name));
-            check(bytes.equals(await fs.readFile(path.join(c.skillsRoot, d.id, name))) && bytes.equals(await fs.readFile(path.join(releaseRoot, 'knowledge/data/design-system_ab/apollo/skills', d.id, name))), 'RELEASE_SKILL_SHADOW_MISMATCH'); projected++;
+            const sourceRoot = c.reviewerBundleRoot ? path.join(c.baseRelease, 'skills') : c.skillsRoot;
+            check(bytes.equals(await fs.readFile(path.join(sourceRoot, d.id, name))) && bytes.equals(await fs.readFile(path.join(releaseRoot, 'knowledge/data/design-system_ab/apollo/skills', d.id, name))), 'RELEASE_SKILL_SHADOW_MISMATCH'); projected++;
         }
     }
     const naming = require(path.join(p, 'src/skills/run-skill')).loadRunSkill(runtimeRoot, { releaseRoot }); naming.assertCurrent();
@@ -184,7 +201,9 @@ async function consumers({ c, l }, releaseRoot, runtimeRoot) {
         routes.get('POST /landing/chats/:id/' + name)({}, { status: value => { status = value; return { json: value => body = value }; } });
         check(status === 410 && body.code === 'LANDING_LEGACY_FLOW_RETIRED', 'RELEASE_LEGACY_ROUTE_ENABLED');
     }
-    return { projectedDeclaredFiles: projected, dataId: manifest.id, probeFile: selectProbe(manifest, gen), generationVersion: gen.version, namingVersion: naming.version, landingAvailable: landingStatus.available };
+    const probeFile = reviewerMvp ? manifest.files.find(pin => pin.file === 'editorial-mvp/manifest.json') : selectProbe(manifest, gen);
+    check(probeFile, 'RELEASE_PROBE_FILE_MISSING');
+    return { projectedDeclaredFiles: projected, dataId: manifest.id, probeFile, generationVersion: gen.version, namingVersion: naming.version, landingAvailable: landingStatus.available, ...(reviewerMvp ? { reviewerMvp } : {}) };
 }
 
 async function sourceDelivery(sourceRoot, emittedRoot) {
@@ -207,6 +226,14 @@ async function localVerification(o) {
     const runtimeRoot = path.join(p, 'runtime/apollo'), index = await read(path.join(l.data, 'current.json'));
     check(api.readRuntime(runtimeRoot).id === api.readRuntime(c.runtimeRoot).id && index.runtimeId === api.readRuntime(runtimeRoot).id, 'RELEASE_RUNTIME_INVALID');
     check(JSON.stringify((await fs.readdir(path.join(p, 'runtime/seed'))).sort()) === '[".activation-required"]', 'RELEASE_EMBEDDED_DATA_FORBIDDEN');
+    if (c.reviewerBundleRoot) {
+        check(!sync.existsSync(path.join(p, 'editorial-mvp')) && !sync.existsSync(path.join(p, 'src/reviewer-mvp/assets.json')),
+            'RELEASE_EMBEDDED_DATA_FORBIDDEN');
+        const oldReviewer = require(path.join(p, 'src/reviewer-mvp')).create({ releaseRoot: c.baseRelease, runtimeRoot });
+        try {
+            check(!oldReviewer.status().available, 'RELEASE_REVIEWER_MVP_LEGACY_FALLBACK');
+        } finally { oldReviewer.stop(); }
+    }
     await sourceDelivery(c.proxyRoot, l.source);
     await sourceDelivery(l.source, p);
     const old = await read(path.join(c.previousData, 'current.json'));
@@ -314,7 +341,9 @@ async function publicData(o) {
         }
         check(response.status === 206 && response.headers.get('content-range') === range.replace('=', ' ') + '/' + index.incremental.objectsPack.bytes, 'RELEASE_RANGE_INVALID');
         const plain = inc.open(await t.http.readBytes(response, object.bytes), key, object, inc.objectAad(index.activation.keyId, file.sha256), file.bytes);
-        check(plain.equals(await fs.readFile(path.join(c.skillsRoot, path.relative('skills', file.file)))), 'RELEASE_PUBLIC_PROBE_MISMATCH');
+        const source = c.reviewerBundleRoot ? path.join(c.reviewerBundleRoot, 'manifest.json')
+            : path.join(c.skillsRoot, path.relative('skills', file.file));
+        check(plain.equals(await fs.readFile(source)), 'RELEASE_PUBLIC_PROBE_MISMATCH');
         const value = { version: c.dataVersion, runtimeId: index.runtimeId, dataId: index.npm.dataId, anonymous: true, probe: file.file, probeSha256: api.sha(plain), requests: t.rows };
         const out = path.join(c.outputRoot, 'public-data.json'); await json(out, value); return { value, outputs: [archive, out] };
     } finally { key.fill(0); }

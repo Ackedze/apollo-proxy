@@ -58,10 +58,14 @@ function readReleaseFiles(root, runtimeRoot) {
   const runtime = readRuntime(runtimeRoot);
   if (manifest.runtimeId !== runtime.id || manifest.profileVersion !== runtime.profileVersion || manifest.nativeSourceHash !== runtime.nativeSourceHash) fail('DATA_RELEASE_RUNTIME_INCOMPATIBLE');
   if(!Array.isArray(manifest.files))fail('DATA_RELEASE_INVENTORY_INVALID');
-  for(const pin of manifest.files)if(!/^(knowledge|contracts|skills)\//.test(pin?.file||'')||!safe(pin.file))fail('DATA_RELEASE_EXECUTABLE_FORBIDDEN');
+  for(const pin of manifest.files)if(!/^(knowledge|contracts|skills|editorial-mvp)\//.test(pin?.file||'')||!safe(pin.file))fail('DATA_RELEASE_EXECUTABLE_FORBIDDEN');
   inventorySize(manifest.files);
+  const reviewerFiles = manifest.files.some(pin => pin.file.startsWith('editorial-mvp/'))
+    ? require('../reviewer-mvp/bundle').declaredBundlePins(root, manifest, runtime)
+    : new Set();
   const editorial=require('../skills/editorial'),authorized=editorial.authorizedScriptPins(root,manifest,runtime);
   for(const pin of manifest.files){
+    if (reviewerFiles.has(pin.file)) continue;
     const extension=path.extname(pin.file||'').toLowerCase(),signed=authorized.get(pin.file);
     if(!/^(knowledge|contracts|skills)\//.test(pin.file||'')||!safe(pin.file)||
         !['.json','.md','.yaml','.yml','.txt','.zip','.ts','.csv'].includes(extension)&&!editorial.isPackagedScriptPin(pin)&&
@@ -80,7 +84,7 @@ function readReleaseFiles(root, runtimeRoot) {
   }
   for (const pin of manifest.files || []) {
     const extension = path.extname(pin.file || '').toLowerCase();
-    if (skillFiles.has(pin.file)) continue;
+    if (skillFiles.has(pin.file) || reviewerFiles.has(pin.file)) continue;
     if (['skills/figma-layer-name-hygiene/SKILL.md', 'skills/figma-layer-name-hygiene/profile.json', 'skills/figma-layer-name-hygiene-run/SKILL.md', 'skills/figma-layer-name-hygiene-run/profile.json'].includes(pin.file)) continue;
     if (!/^(knowledge|contracts)\//.test(pin.file || '') || !['.json', '.md', '.yaml', '.yml', '.txt', '.zip', '.ts'].includes(extension) || extension === '.ts' && !/^contracts\/generation\/[a-f0-9]{64}\.ts$/.test(pin.file)) fail('DATA_RELEASE_EXECUTABLE_FORBIDDEN');
   }

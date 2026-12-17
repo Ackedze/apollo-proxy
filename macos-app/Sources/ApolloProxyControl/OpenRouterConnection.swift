@@ -3,6 +3,15 @@ import LocalAuthentication
 import Security
 
 enum OpenRouterConnection {
+    static let modelPreference = "editorial.openrouter.model"
+    static let defaultModel = "anthropic/claude-sonnet-5.5"
+    static let editorialModels = [defaultModel, "anthropic/claude-opus-5.5", "anthropic/claude-haiku-5.5"]
+
+    static var editorialModel: String {
+        let saved = UserDefaults.standard.string(forKey: modelPreference) ?? defaultModel
+        return editorialModels.contains(saved) ? saved : defaultModel
+    }
+
     static let enabledPreference = "ux-writer.openrouter.enabled"
     static let enabledEnvironment = "APOLLO_UX_WRITER_OPENROUTER"
     static let legacyKeyEnvironment = "APOLLO_UX_WRITER_OPENROUTER_KEY"
@@ -112,12 +121,22 @@ enum OpenRouterConnection {
     }
 
     static func respond(runId: String, key: String?, port: Int, supervisor: Int, appSupport: URL) async throws {
+        try await postControl(path: "/ux-writer/openrouter/approval", body: ["runId": runId, "key": key as Any? ?? NSNull()],
+                              port: port, supervisor: supervisor, appSupport: appSupport)
+    }
+
+    static func configureEditorial(model: String, enabled: Bool, key: String?, port: Int, supervisor: Int, appSupport: URL) async throws {
+        try await postControl(path: "/editorial-mvp/config", body: ["model": model, "enabled": enabled, "key": key as Any? ?? NSNull()],
+                              port: port, supervisor: supervisor, appSupport: appSupport)
+    }
+
+    private static func postControl(path: String, body: [String: Any], port: Int, supervisor: Int, appSupport: URL) async throws {
         let control = appSupport.appendingPathComponent("code-releases/control.json")
         let contents = try Data(contentsOf: control)
         guard let descriptor = try JSONSerialization.jsonObject(with: contents) as? [String: Any],
               descriptor["pid"] as? Int == supervisor,
               let token = descriptor["key"] as? String, token.range(of: "^[a-f0-9]{64}$", options: .regularExpression) != nil,
-              let url = URL(string: "http://127.0.0.1:\(port)/ux-writer/openrouter/approval") else {
+              let url = URL(string: "http://127.0.0.1:\(port)\(path)") else {
             throw Failure("OPENROUTER_UNAVAILABLE")
         }
         let configuration = URLSessionConfiguration.ephemeral
@@ -128,7 +147,7 @@ enum OpenRouterConnection {
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue(token, forHTTPHeaderField: "X-Apollo-Code-Key")
-        request.httpBody = try JSONSerialization.data(withJSONObject: ["runId": runId, "key": key as Any? ?? NSNull()])
+        request.httpBody = try JSONSerialization.data(withJSONObject: body)
         let (_, response) = try await session.data(for: request, delegate: RejectRedirect())
         guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw Failure("OPENROUTER_APPROVAL_REQUIRED") }
     }

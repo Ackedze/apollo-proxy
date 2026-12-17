@@ -31,6 +31,7 @@ enum DataChannelMigration {
                                      prefix + "apollo/proxy-releases/1.4.72/data-packages/current.json",
                                      prefix + "apollo/proxy-releases/1.4.73/data-packages/current.json",
                                      prefix + "apollo/proxy-releases/1.4.74/data-packages/current.json",
+                                     prefix + "apollo/proxy-releases/1.4.75/data-packages/current.json",
                                      prefix + "apollo/channels/editorial-test/data-packages/current.json",
                                      prefix + "apollo/proxy-releases/1.4.38/data-packages/current.json",
                                      prefix + "apollo/proxy-releases/1.4.38-ux-writer.1/data-packages/current.json"]

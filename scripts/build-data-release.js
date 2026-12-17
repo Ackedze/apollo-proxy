@@ -127,6 +127,34 @@ async function buildDataRelease({ dataRoot, knowledgeRoot, runtimeRoot, output, 
   await fs.writeFile(path.join(output, 'stable.json'), JSON.stringify(descriptor, null, 2) + '\n');
   return { manifest, descriptor, tarballPath, packageRoot: root };
 }
+
+async function extendReviewerBundleRelease({ baseRelease, reviewerBundleRoot, runtimeRoot, output }) {
+  const baseline = await releases.validateRelease(baseRelease, { runtimeRoot });
+  const runtime = releases.readRuntime(runtimeRoot);
+  const bundle = require('../src/reviewer-mvp/bundle').readBundle(reviewerBundleRoot, runtime);
+  const descriptorBytes = await fs.readFile(path.join(reviewerBundleRoot, 'manifest.json'));
+  const prefix = 'editorial-mvp/';
+  const retained = baseline.files.filter(pin => !pin.file.startsWith(prefix));
+  const added = [{ file: prefix + 'manifest.json', bytes: descriptorBytes.length, sha256: releases.sha(descriptorBytes) },
+    ...bundle.files.map(pin => ({ file: prefix + pin.path, bytes: pin.bytes, sha256: pin.sha256 }))];
+  const packageRoot = path.join(output, 'package');
+  await fs.mkdir(output, { mode: 0o700 });
+  await fs.mkdir(packageRoot, { mode: 0o700 });
+  for (const pin of retained.concat(added)) {
+    const target = path.join(packageRoot, pin.file);
+    const source = pin.file.startsWith(prefix)
+      ? path.join(reviewerBundleRoot, pin.file.slice(prefix.length))
+      : path.join(baseRelease, pin.file);
+    await fs.mkdir(path.dirname(target), { recursive: true });
+    await fs.copyFile(source, target);
+  }
+  const manifest = { ...baseline, generatedAt: new Date().toISOString(), files: retained.concat(added) };
+  manifest.id = releases.idOf(manifest);
+  await fs.writeFile(path.join(packageRoot, 'manifest.json'), JSON.stringify(manifest, null, 2) + '\n');
+  await releases.validateRelease(packageRoot, { runtimeRoot });
+  return { manifest, packageRoot };
+}
+
 if (require.main === module) {
   const options = {};
   for (let i = 2; i < process.argv.length; i += 2) {
@@ -136,4 +164,4 @@ if (require.main === module) {
   }
   buildDataRelease(options).then(result => console.log(JSON.stringify({ contentVersion: result.manifest.id, tarball: result.tarballPath }))).catch(error => { console.error(error.message); process.exitCode = 1; });
 }
-module.exports = { PORTABLE_PROFILE, FRONTEND_GAP, projectPortableData, buildDataRelease };
+module.exports = { PORTABLE_PROFILE, FRONTEND_GAP, projectPortableData, buildDataRelease, extendReviewerBundleRelease };

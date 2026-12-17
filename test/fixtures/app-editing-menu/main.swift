@@ -50,7 +50,7 @@ board.clearContents(); board.setString(secret + "replacement", forType: .string)
 assert(editor.readSelection(from: board, type: .string))
 window.endEditing(for: field)
 assert(field.stringValue == secret + "replacement")
-let button = descendants(window.contentView!).compactMap { $0 as? NSButton }.first!
+let button = descendants(window.contentView!).compactMap { $0 as? NSButton }.first { $0.title == "Активировать" }!
 var submitted: String?
 controller.onActivate = { submitted = $0 }
 button.performClick(nil)

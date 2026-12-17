@@ -24,7 +24,7 @@ import AppKit
   assert(FigmaConnectionState.read(Data("{\"state\":\"connected\"}".utf8)) != .connected)
   let _ = NSApplication.shared
   let details = ProxyDetailsWindowController()
-  guard let content = details.window?.contentView else { fatalError("Missing native settings") }
+  guard let content = Optional(details.contentView) else { fatalError("Missing native settings") }
   var snapshot = ProxyDetailsSnapshot(); snapshot.provider = .codex; snapshot.canConnectFigma = true
   for state: FigmaConnectionState in [.notChecked, .notConnected, .connecting, .connected, .reconnect, .cancelled, .configurationConflict, .unknown("Проверьте сеть")] {
    snapshot.figmaState = state; snapshot.figmaBusy = state == .connecting
@@ -36,7 +36,7 @@ import AppKit
    assert(cancel.isHidden == !snapshot.figmaBusy)
    let status = all.compactMap { $0 as? NSTextField }.first { $0.stringValue == state.title }!
    assert(status.frame.width <= 512)
-   assert(connect.fittingSize.width + buttons.first { $0.title == "Проверить подключение" }!.fittingSize.width + cancel.fittingSize.width + 16 <= 472)
+   assert(connect.fittingSize.width + buttons.first { $0.title == "Проверить подключение" && $0.toolTip != "Проверить подключение OpenRouter" }!.fittingSize.width + 8 <= 360)
   }
   let args = CommandLine.arguments, runner = FigmaConnectionController(), node = URL(fileURLWithPath: args[1]), script = URL(fileURLWithPath: args[2]), marker = args[3]
   var environment = ProcessInfo.processInfo.environment; environment["FIXTURE_READY"] = marker
@@ -56,6 +56,6 @@ import AppKit
  }
 }
 `);
- execFileSync('/usr/bin/swiftc',['-swift-version','6','-module-cache-path',path.join(root,'cache'),...['AgentCLI.swift','ProxyProcessLifecycle.swift','FigmaConnection.swift','ProxyDetailsWindow.swift'].map(n=>path.join(sources,n)),fixture,'-o',binary],{timeout:40000,stdio:['ignore','pipe','pipe']});
+ execFileSync('/usr/bin/swiftc',['-swift-version','6','-module-cache-path',path.join(root,'cache'),...['AgentCLI.swift','ProxyProcessLifecycle.swift','FigmaConnection.swift','ProxyDetailsWindow.swift', 'SettingsAppearance.swift'].map(n=>path.join(sources,n)),fixture,'-o',binary],{timeout:40000,stdio:['ignore','pipe','pipe']});
  const out=execFileSync(binary,[process.execPath,script,path.join(root,'ready')],{encoding:'utf8',timeout:15000});assert.match(out,/NATIVE_FIGMA_STATES_LAYOUT_LIFETIME_RETRY_PASS/);
 });

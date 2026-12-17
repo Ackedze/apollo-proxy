@@ -6,7 +6,7 @@ const { execFileSync } = require('node:child_process');
 const execFile = require('node:util').promisify(require('node:child_process').execFile);
 const releases = require('../src/data-release'), knowledge = require('../src/knowledge-package');
 const packages = require('../src/data-packages'), protectedData = require('../src/data-packages/protected');
-const { buildDataRelease, PORTABLE_PROFILE } = require('./build-data-release');
+const { buildDataRelease, extendReviewerBundleRelease, PORTABLE_PROFILE } = require('./build-data-release');
 const { buildProtectedDataPackage } = require('./build-protected-data-package');
 const fail = code => { throw Object.assign(Error(code), { code }); };
 const json = async file => JSON.parse(await fs.readFile(file, 'utf8'));
@@ -113,6 +113,8 @@ async function overlayRawCatalogs(config, snapshot, root) {
 async function inputSnapshot(config) {
   const pins = new Map(), runtime = releases.readRuntime(config.runtimeRoot);
   const baseManifest = await releases.validateRelease(config.baseRelease, { runtimeRoot: config.baseRuntimeRoot || config.runtimeRoot });
+  if (config.reviewerBundleRoot && (runtime.id !== baseManifest.runtimeId ||
+      config.designSystemRoot || config.knowledgeRoot || config.skillsRoot)) fail('DATA_PREPARE_REVIEWER_BUNDLE_BASE_REQUIRED');
   for (const pin of baseManifest.files) pins.set(path.join(config.baseRelease, pin.file), { sha256: pin.sha256, bytes: pin.bytes });
   await pinned(config.baseRelease, 'manifest.json', null, pins);
   const base = await json(path.join(config.baseRelease, 'contracts/manifest.json'));
@@ -166,7 +168,12 @@ async function inputSnapshot(config) {
   const skillsRoot = config.skillsRoot || (sync.existsSync(defaultSkills) ? defaultSkills : undefined);
   inputs.knowledge = (await knowledge.validatePackageDirectory(knowledgeRoot)).contentVersion;
   inputs.files = [];
-  for (const [kind, root] of [['knowledge', knowledgeRoot], ['skills', skillsRoot]]) {
+  const inputRoots = [['knowledge', knowledgeRoot], ['skills', skillsRoot]];
+  if (config.reviewerBundleRoot) {
+    require('../src/reviewer-mvp/bundle').readBundle(config.reviewerBundleRoot, runtime);
+    inputRoots.push(['editorial-mvp', config.reviewerBundleRoot]);
+  }
+  for (const [kind, root] of inputRoots) {
     if (!root) continue;
     for (const file of await knowledge.listPackageFiles(root)) {
       const bytes = await pinned(root, file, null, pins);
@@ -178,7 +185,9 @@ async function inputSnapshot(config) {
   inputs.activation = activation;
   // Detect relevant builder changes without timestamps, random encryption IVs or output metadata.
   inputs.producer = [];
-  for (const directory of ['scripts', 'src/data-packages', 'src/data-release', 'src/knowledge-package', 'src/style-token-catalog', 'src/skills', 'src/audit-data']) {
+  const producerRoots = ['scripts', 'src/data-packages', 'src/data-release', 'src/knowledge-package', 'src/style-token-catalog', 'src/skills', 'src/audit-data'];
+  if (config.reviewerBundleRoot || baseManifest.files.some(pin => pin.file.startsWith('editorial-mvp/'))) producerRoots.push('src/reviewer-mvp');
+  for (const directory of producerRoots) {
     for (const file of await knowledge.listPackageFiles(path.join(__dirname, '..', directory))) {
       const relative = directory + '/' + file;
       const bytes = await pinned(path.resolve(__dirname, '..'), relative, null, pins);
@@ -259,7 +268,7 @@ async function assertOutput(config) {
   let ancestor = output;
   while (!sync.existsSync(ancestor)) ancestor = path.dirname(ancestor);
   if (await fs.realpath(ancestor) !== ancestor) fail('DATA_PREPARE_OUTPUT_UNSAFE');
-  if (['baseRelease', 'runtimeRoot', 'baseRuntimeRoot', 'designSystemRoot', 'designSystemAbmRoot', 'knowledgeRoot', 'skillsRoot', 'apolloRoot', 'dsAiHubRoot', 'generationSkillsRoot'].map(key => config[key]).filter(Boolean).some(root => output === root || output.startsWith(root + path.sep) || root.startsWith(output + path.sep))) fail('DATA_PREPARE_OUTPUT_UNSAFE');
+  if (['baseRelease', 'runtimeRoot', 'baseRuntimeRoot', 'designSystemRoot', 'designSystemAbmRoot', 'knowledgeRoot', 'skillsRoot', 'apolloRoot', 'dsAiHubRoot', 'generationSkillsRoot', 'reviewerBundleRoot'].map(key => config[key]).filter(Boolean).some(root => output === root || output.startsWith(root + path.sep) || root.startsWith(output + path.sep))) fail('DATA_PREPARE_OUTPUT_UNSAFE');
   return output;
 }
 
@@ -290,12 +299,20 @@ async function prepareDataPackage(config, { passwordInput, assertSourceInputs = 
     const password = await passwordFrom(passwordInput, config.passwordCommand);
     protectedData.accessKey(snapshot.activation, { password });
     work = await fs.mkdtemp(path.join(output, '.prepare-'));
-    stage = 'contracts';
-    const dataRoot = await overlayContracts(config, snapshot, work);
-    stage = 'release';
-    const release = await buildDataRelease({ dataRoot, knowledgeRoot: snapshot.knowledgeRoot, skillsRoot: snapshot.skillsRoot,
-      runtimeRoot: config.runtimeRoot, output: path.join(work, 'release'), profile: PORTABLE_PROFILE,
-      tarballUrl: 'https://example.invalid/local-only/{version}.tgz' });
+    const outputRelease = path.join(work, 'release');
+    let release;
+    if (config.reviewerBundleRoot) {
+      stage = 'release';
+      release = await extendReviewerBundleRelease({ baseRelease: config.baseRelease, reviewerBundleRoot: config.reviewerBundleRoot,
+        runtimeRoot: config.runtimeRoot, output: outputRelease });
+    } else {
+      stage = 'contracts';
+      const dataRoot = await overlayContracts(config, snapshot, work);
+      stage = 'release';
+      release = await buildDataRelease({ dataRoot, knowledgeRoot: snapshot.knowledgeRoot, skillsRoot: snapshot.skillsRoot,
+        runtimeRoot: config.runtimeRoot, output: outputRelease, profile: PORTABLE_PROFILE,
+        tarballUrl: 'https://example.invalid/local-only/{version}.tgz' });
+    }
     stage = 'npm';
     const built = await buildProtectedDataPackage({ releaseRoot: release.packageRoot, runtimeRoot: config.runtimeRoot,
       output: path.join(work, 'npm'), version: config.version, tarballUrl, activation: snapshot.activation, password,
@@ -390,6 +407,7 @@ async function sourceSnapshot(config) {
 }
 
 async function prepareFromSources(config, options = {}) {
+  if (config.reviewerBundleRoot) fail('DATA_PREPARE_REVIEWER_BUNDLE_BASE_REQUIRED');
   if (!config.apolloRoot || !config.designSystemRoot || !config.dsAiHubRoot || !(config.baseRuntimeRoot || config.runtimeRoot)) fail('DATA_PREPARE_SOURCE_CONFIG_INVALID');
   if (process.env.APOLLO_AGENT_NATIVE_SCOPE_PATH || ![undefined, '0'].includes(process.env.APOLLO_NATIVE_DIAGNOSTICS)) fail('DATA_PREPARE_BUILD_CONFIGURATION_UNSUPPORTED');
   const output = await assertOutput(config);
@@ -450,7 +468,7 @@ async function main(argv) {
   }
   const configFile = path.resolve(options.config), config = await json(configFile);
   if (config.schemaVersion !== 'apollo.data-package-build.v1') fail('DATA_PREPARE_CONFIG_INVALID');
-  for (const key of ['baseRelease', 'runtimeRoot', 'baseRuntimeRoot', 'designSystemRoot', 'designSystemAbmRoot', 'activationFile', 'knowledgeRoot', 'skillsRoot', 'outputRoot', 'apolloRoot', 'dsAiHubRoot', 'generationSkillsRoot']) {
+  for (const key of ['baseRelease', 'runtimeRoot', 'baseRuntimeRoot', 'designSystemRoot', 'designSystemAbmRoot', 'activationFile', 'knowledgeRoot', 'skillsRoot', 'outputRoot', 'apolloRoot', 'dsAiHubRoot', 'generationSkillsRoot', 'reviewerBundleRoot']) {
     if (config[key] !== undefined) config[key] = path.resolve(path.dirname(configFile), config[key]);
   }
   if (config.incremental?.previousRoot) config.incremental.previousRoot=path.resolve(path.dirname(configFile),config.incremental.previousRoot);

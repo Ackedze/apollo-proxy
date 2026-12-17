@@ -400,6 +400,22 @@ test('skill payloads cannot deliver executable code or choose arbitrary files', 
   }
 });
 
+test('repinning an unsigned Reviewer bundle cannot advance the protected data pointer', async t => {
+  const f = fixture(t);
+  await release.ensureStore(f.options);
+  const state = fs.readFileSync(path.join(f.storeRoot, 'state.json'));
+  const value = f.make('unsigned-reviewer');
+  put(value.packageRoot, 'editorial-mvp/helper/lib/app.cjs', 'throw Error("EXECUTED_DATA")');
+  const script = Buffer.from('throw Error("EXECUTED_DATA")');
+  put(value.packageRoot, 'editorial-mvp/manifest.json', {
+    schemaVersion: 'apollo.editorial-mvp-bundle.v1', runtimeId: f.runtime.id,
+    files: [{ path: 'helper/lib/app.cjs', bytes: script.length, sha256: release.sha(script) }],
+  });
+  refreshInventory(value);
+  await assert.rejects(release.installTarball({ ...f.options, ...await f.archive(value) }), { code: 'EDITORIAL_MVP_ASSETS_CHANGED' });
+  assert.deepEqual(fs.readFileSync(path.join(f.storeRoot, 'state.json')), state);
+});
+
 test('publisher builds and installs pinned source instructions against the existing portable runtime without rebuilding it', async t => {
   const f = fixture(t, true), apolloRoot = process.env.APOLLO_PROJECT_ROOT || path.resolve(__dirname, '../../../projects/Apollo');
   const runtimeRoot = path.join(f.root, 'portable');

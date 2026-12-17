@@ -39,7 +39,7 @@ final class DataActivationWindowController: NSWindowController {
     private let button = NSButton(title: "Активировать", target: nil, action: nil)
     private let progress = NSProgressIndicator()
     init() {
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 440, height: 300),
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 400, height: 338),
             styleMask: [.titled, .closable], backing: .buffered, defer: false)
         window.title = "Активация Apollo"; window.isReleasedWhenClosed = false
         super.init(window: window)
@@ -48,6 +48,8 @@ final class DataActivationWindowController: NSWindowController {
         let help = NSTextField(wrappingLabelWithString: "Введите корпоративный пароль, чтобы загрузить данные дизайн-системы. Получите пароль у владельца Apollo.")
         help.font = .systemFont(ofSize: 13); help.maximumNumberOfLines = 0
         password.placeholderString = "Корпоративный пароль"; password.setAccessibilityLabel("Корпоративный пароль")
+        password.controlSize = .large; password.font = .systemFont(ofSize: 13)
+        password.heightAnchor.constraint(equalToConstant: 32).isActive = true
         password.target = self; password.action = #selector(submit)
         message.font = .systemFont(ofSize: 12); message.maximumNumberOfLines = 0
         message.stringValue = "Пароль понадобится один раз. Доступ сохранится в «Связке ключей» этого Mac."
@@ -55,7 +57,11 @@ final class DataActivationWindowController: NSWindowController {
         button.target = self; button.action = #selector(submit); button.bezelStyle = .rounded; button.keyEquivalent = "\r"
         progress.style = .spinning; progress.controlSize = .small; progress.isDisplayedWhenStopped = false
         progress.setAccessibilityLabel("Загрузка данных Apollo")
-        let actions = NSStackView(views: [progress, button]); actions.spacing = 12
+        button.controlSize = .large; button.font = .systemFont(ofSize: 12.5)
+        let cancel = SettingsAppearance.button("Отмена", target: self, action: #selector(dismiss))
+        cancel.keyEquivalent = "\u{1b}"
+        let spacer = NSView(); spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        let actions = NSStackView(views: [progress, spacer, cancel, button]); actions.spacing = 10
         let stack = NSStackView(views: [title, help, password, message, actions])
         stack.orientation = .vertical; stack.alignment = .leading; stack.spacing = 14
         stack.translatesAutoresizingMaskIntoConstraints = false
@@ -64,7 +70,7 @@ final class DataActivationWindowController: NSWindowController {
             stack.trailingAnchor.constraint(equalTo: window.contentView!.trailingAnchor, constant: -24),
             stack.topAnchor.constraint(equalTo: window.contentView!.topAnchor, constant: 24),
             stack.bottomAnchor.constraint(lessThanOrEqualTo: window.contentView!.bottomAnchor, constant: -24),
-            password.widthAnchor.constraint(equalTo: stack.widthAnchor),help.widthAnchor.constraint(equalTo: stack.widthAnchor),message.widthAnchor.constraint(equalTo: stack.widthAnchor)])
+            password.widthAnchor.constraint(equalTo: stack.widthAnchor), actions.widthAnchor.constraint(equalTo: stack.widthAnchor),help.widthAnchor.constraint(equalTo: stack.widthAnchor),message.widthAnchor.constraint(equalTo: stack.widthAnchor)])
         window.center()
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
@@ -73,6 +79,8 @@ final class DataActivationWindowController: NSWindowController {
         password.isEnabled = true; button.isEnabled = true; progress.stopAnimation(nil)
         message.textColor = .systemRed; message.stringValue = text; window?.makeFirstResponder(password)
     }
+    override func close() { password.stringValue = ""; super.close() }
+    @objc private func dismiss() { close() }
     @objc private func submit() {
         guard button.isEnabled else { return }
         let secret = password.stringValue

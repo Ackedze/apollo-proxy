@@ -39,6 +39,10 @@ let release172=prefix+"apollo/proxy-releases/1.4.72/data-packages/current.json"
 let release173=prefix+"apollo/proxy-releases/1.4.73/data-packages/current.json"
 let release174=prefix+"apollo/proxy-releases/1.4.74/data-packages/current.json"
 let release175=prefix+"apollo/proxy-releases/1.4.75/data-packages/current.json"
+let release176=prefix+"apollo/proxy-releases/1.4.76/data-packages/current.json"
+precondition(DataChannelMigration.replacement(configured:release175,bundled:release176,previousRuntimeIDs:[]) == release176)
+precondition(DataChannelMigration.replacement(configured:release176,bundled:release176,previousRuntimeIDs:[]) == nil)
+precondition(DataChannelMigration.replacement(configured:prefix+"apollo/proxy-releases/1.4.75-custom/data-packages/current.json",bundled:release176,previousRuntimeIDs:[]) == nil)
 precondition(DataChannelMigration.replacement(configured:release174,bundled:release175,previousRuntimeIDs:[]) == release175)
 precondition(DataChannelMigration.replacement(configured:release175,bundled:release175,previousRuntimeIDs:[]) == nil)
 precondition(DataChannelMigration.replacement(configured:prefix+"apollo/proxy-releases/1.4.74-custom/data-packages/current.json",bundled:release175,previousRuntimeIDs:[]) == nil)

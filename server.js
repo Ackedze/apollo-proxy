@@ -298,6 +298,9 @@ if (APOLLO_AGENT_INSECURE_TLS) {
 }
 
 const app = express();
+const editorialMvp = require('./src/reviewer-mvp').create({enabled:openRouterEnabled,controlKey:proxyControlKey,
+  log:code=>console.log('[editorial-mvp] '+code)});
+process.once('exit', editorialMvp.stop);
 let activeApiRequests = 0;
 const tokenJournalApi = require('./src/token-journal');
 const progressBarPilot = require('./src/reports/progressbar-pilot');
@@ -307,7 +310,17 @@ const tokenJournal = tokenJournalApi.createTokenJournal(path.join(process.env.AP
 tokenJournalApi.configure(tokenJournal);
 process.once('exit', () => { tokenJournal.close(); productStatistics.close(); });
 void productStatistics.flush();
-app.use(cors());
+const sharedCors = cors();
+const askSourceModule = require('./src/ask/source-reader');
+const askSourceKind = APOLLO_CODEX_KNOWLEDGE_SOURCE === 'design-system_ab' ? 'design-system_ab' : 'ds-ai-hub';
+const askSourceRoot = askSourceKind === 'design-system_ab' ? CODEX_DESIGN_SYSTEM : CODEX_DS_AI_HUB;
+const askSourceReader = askSourceModule.createAskSourceReader({ root: () => askSourceRoot, inventory: () => {
+  return askSourceModule.loadSourceInventory({
+    root: askSourceRoot, sourceKind: askSourceKind, managed: process.env.APOLLO_PROXY_MANAGED === '1',
+    releaseRoot: process.env.APOLLO_RELEASE_ROOT, runtimeRoot: process.env.APOLLO_PROJECT_ROOT,
+  });
+} });
+app.use((req,res,next)=>req.path.startsWith('/editorial-mvp/') ? next() : sharedCors(req,res,next));
 // Keep installed clients compatible while new Apollo uses the canonical routes.
 app.use((req, res, next) => {
   if (req.url.startsWith('/v4/')) req.url = req.url.slice(3);
@@ -316,7 +329,9 @@ app.use((req, res, next) => {
 app.use((req, res, next) => {
   if (req.path === '/health' || req.path.startsWith('/code-update/')) return next();
   activeApiRequests += 1;
-  const readOnlyRequest = req.method === 'POST' && req.path === '/analyze' || req.path.startsWith('/skills/task-passport/runs') || req.path.startsWith('/skills/text-reviewer/');
+  const readOnlyRequest = req.method === 'POST' && req.path === '/analyze'
+    || req.method === 'GET' && req.path.startsWith('/v1/ask/sources/')
+    || req.path.startsWith('/skills/task-passport/runs') || req.path.startsWith('/skills/text-reviewer/');
   if (readOnlyRequest) activeReadOnlyRequests++;
   let released = false;
   const release = () => {
@@ -333,9 +348,10 @@ require('./src/code-release/maintenance').createMaintenance({key:proxyControlKey
   launchId:process.env.APOLLO_CODE_RELEASE_ID,
   busy:async()=>{
     const generationBusy=(await Promise.all([landingRuntime,figmaAuditRuntime,patternAuditRuntime].map(r=>r?.isBusy() || false))).some(Boolean);
-    return activeApiRequests>0 || Boolean(activeDialogue) || activeCodexRuns>0 || activeTaskPassportRuns>0 || textReviewerRuntime.busy() || activeGenerationCodexRuns>0 || generationBusy || (Boolean(namingRuns?.busy()) || (Boolean(figmaAuditRuntime?.isBusy()) || Boolean(patternAuditRuntime?.isBusy())));
+    return editorialMvp.busy() || activeApiRequests>0 || Boolean(activeDialogue) || activeCodexRuns>0 || activeTaskPassportRuns>0 || textReviewerRuntime.busy() || activeGenerationCodexRuns>0 || generationBusy || (Boolean(namingRuns?.busy()) || (Boolean(figmaAuditRuntime?.isBusy()) || Boolean(patternAuditRuntime?.isBusy())));
   }}).mount(app);
 delete process.env.APOLLO_CODE_UPDATE_KEY;
+editorialMvp.mount(app);
 installStyleTokenCatalogParser(app);
 require('./src/audit-data/service').mountAuditDataRoutes(app,{designSystemRoot:CODEX_DESIGN_SYSTEM,legacyComponentsFile:process.env.APOLLO_LEGACY_COMPONENTS_FILE,liquidGlassMigrationFile:process.env.APOLLO_LIQUID_GLASS_MIGRATION_FILE});
 app.use(express.json({ limit: '30mb', strict: false }));
@@ -1707,7 +1723,8 @@ app.get('/health', async (req, res) => {
     ok: true,
     editorialNativeReadVersion:editorialNativeReads.VERSION,
     editorialNativeReadKinds:editorialNativeReads.KINDS,
-    activeRequests: activeApiRequests,
+    activeRequests: activeApiRequests + (editorialMvp.busy() ? 1 : 0),
+    editorialMvp: editorialMvp.status(),
     capabilities: { dialoguePlatformRouting: true, parallelDialogue: true },
     dialogue: { busy: Boolean(activeDialogue), cancelScope: 'server-request' },
     taskPassport: { busy: activeTaskPassportRuns > 0 },
@@ -1946,6 +1963,18 @@ app.get('/v1/analyze/codex/runs/:runId/input', (req, res) => {
 });
 
 const {withAskTokenUsage}=require('./src/reports/ask-token-usage');
+app.get('/v1/ask/sources/:token', (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  try {
+    inspectActiveApolloKnowledge();
+    const source = askSourceReader.read(req.params.token);
+    inspectActiveApolloKnowledge();
+    res.json({ success: true, schemaVersion: 'apollo.ask-source.v1', source });
+  } catch (error) {
+    res.status(error.status || 500).json({ success: false, code: error.code || 'ASK_SOURCE_NOT_FOUND',
+      error: error.message || 'Документ источника недоступен.' });
+  }
+});
 app.post('/analyze', async (req, res) => {
   const reply=value=>res.json(withAskTokenUsage(value,tokenJournal.snapshotUsage(),process.env.APOLLO_ASK_SHOW_TOKEN_USAGE==='1'));
   let dialogueController, onDialogueClose;
@@ -2001,6 +2030,8 @@ app.post('/analyze', async (req, res) => {
       throw buildHtmlResponseError('text/html', result);
     }
 
+    const answerSources = provider === 'alfagen' || answerBlocks ? [] : askSourceReader.issue(result);
+
     reply({
       success: true,
       result,
@@ -2009,6 +2040,7 @@ app.post('/analyze', async (req, res) => {
       model: provider === 'alfagen' ? null : AGENT_MODEL || null,
       knowledgeRelease: provider === 'alfagen' ? null : localKnowledge || APOLLO_KNOWLEDGE_RELEASE,
       ...(answerBlocks ? { answerBlocks } : {}),
+      ...(answerSources.length ? { answerSources } : {}),
       ...(inputValue.dialoguePlatform !== undefined ? { dialogueLibrary: ['iOS', 'Android'].includes(inputValue.dialoguePlatform) ? 'abm' : 'ab' } : {}),
     });
   } catch (err) {

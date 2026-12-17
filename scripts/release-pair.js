@@ -13,9 +13,13 @@ const SOURCE = ['package.json', 'package-lock.json', 'server.js', 'src', 'script
     'recipes/catalog.json', '.env.example', 'codex-workspace/AGENTS.md',
     'codex-workspace/.agents/skills/apollo-design-validator', 'macos-app/Package.swift',
     'macos-app/Package.resolved', 'macos-app/Sources', 'macos-app/scripts'];
-const ROOTS = ['proxyRoot', 'runtimeRoot', 'baseRuntimeRoot', 'baseRelease', 'knowledgeRoot',
-    'skillsRoot', 'previousApp', 'previousData', 'apolloRoot', 'sparkleTools', 'nodeSource'];
+const ROOTS = ['proxyRoot', 'runtimeRoot', 'baseRuntimeRoot', 'baseRelease',
+    'previousApp', 'previousData', 'apolloRoot', 'sparkleTools', 'nodeSource'];
 const TESTS = ['landing-direct.test.js', 'landing-direct-cli.test.js', 'landing-knowledge-mcp.test.js'];
+
+function releaseDataRoots(c) {
+    return c.reviewerBundleRoot !== undefined ? ['reviewerBundleRoot'] : ['knowledgeRoot', 'skillsRoot'];
+}
 
 async function copySource(root, destination) {
     for (const name of SOURCE) {
@@ -37,11 +41,17 @@ async function configuration(file) {
     v.check(raw.schemaVersion === SCHEMA, 'RELEASE_CONFIG_INVALID');
     const c = { ...raw };
     v.check(typeof c.notes?.app === 'string' && c.notes.app.trim(), 'RELEASE_NOTES_REQUIRED');
-    for (const k of [...ROOTS, 'outputRoot']) {
+    const inputRoots = ROOTS.concat(releaseDataRoots(c));
+    if (c.reviewerBundleRoot !== undefined)
+        v.check(c.knowledgeRoot === undefined && c.skillsRoot === undefined, 'DATA_PREPARE_REVIEWER_BUNDLE_BASE_REQUIRED');
+    for (const k of inputRoots.concat('outputRoot')) {
         v.check(typeof c[k] === 'string' && c[k], 'RELEASE_CONFIG_PATH_REQUIRED', k);
         c[k] = path.resolve(path.dirname(file), c[k]);
     }
-    for (const k of ROOTS) v.check(await fs.realpath(c[k]).catch(() => null) === c[k], 'RELEASE_INPUT_PATH_UNSAFE', k);
+    for (const k of inputRoots) v.check(await fs.realpath(c[k]).catch(() => null) === c[k], 'RELEASE_INPUT_PATH_UNSAFE', k);
+    if (c.reviewerBundleRoot) for (const name of SOURCE) {
+        v.check(!v.overlaps(c.reviewerBundleRoot, path.join(c.proxyRoot, name)), 'RELEASE_REVIEWER_BUNDLE_SOURCE_OVERLAP');
+    }
     for (const file of [...SOURCE.filter(n => !n.endsWith('Package.resolved')), ...TESTS.map(n => 'test/' + n)]) {
         const p = path.join(c.proxyRoot, file);
         v.check(await fs.realpath(p).catch(() => null) === p, 'RELEASE_INPUT_PATH_UNSAFE', file);
@@ -62,7 +72,7 @@ async function configuration(file) {
     let ancestor = c.outputRoot;
     while (!sync.existsSync(ancestor)) ancestor = path.dirname(ancestor);
     v.check(await fs.realpath(ancestor) === ancestor, 'RELEASE_OUTPUT_UNSAFE');
-    for (const k of ROOTS) v.check(!v.overlaps(c.outputRoot, c[k]), 'RELEASE_OUTPUT_UNSAFE', k);
+    for (const k of inputRoots) v.check(!v.overlaps(c.outputRoot, c[k]), 'RELEASE_OUTPUT_UNSAFE', k);
     c.configFile = await fs.realpath(file);
     v.check(!v.overlaps(c.outputRoot, c.configFile), 'RELEASE_OUTPUT_UNSAFE');
     return c;
@@ -75,7 +85,7 @@ async function inventory(c) {
         if (name.endsWith('Package.resolved') && !sync.existsSync(file)) continue;
         files.push(...await v.tree(file));
     }
-    for (const k of ROOTS.filter(k => !['proxyRoot', 'apolloRoot'].includes(k))) files.push(...await v.tree(c[k]));
+    for (const k of ROOTS.concat(releaseDataRoots(c)).filter(k => !['proxyRoot', 'apolloRoot'].includes(k))) files.push(...await v.tree(c[k]));
     files.push(...await v.tree(path.join(c.apolloRoot, 'tests/landing-retry-facts.test.js')));
     for (const name of TESTS) files.push(...await v.tree(path.join(c.proxyRoot, 'test', name)));
     files.push(await v.pin(c.configFile));
@@ -111,7 +121,7 @@ async function actions(c, state, persist, signal, log) {
     const run = (bin, args, options = {}) => v.command(bin, args, { env, signal, ...options });
     const publisher = createPublisher({ c, l, state, persist, run });
     const dataConfig = { schemaVersion: 'apollo.data-package-build.v1', ...Object.fromEntries(
-        ['baseRelease', 'baseRuntimeRoot', 'runtimeRoot', 'knowledgeRoot', 'skillsRoot'].map(k => [k, c[k]])),
+        ['baseRelease', 'baseRuntimeRoot', 'runtimeRoot', ...releaseDataRoots(c)].map(k => [k, c[k]])),
         outputRoot: path.join(c.outputRoot, 'data'), version: c.dataVersion,
         activationFile: path.join(c.outputRoot, 'activation.json'), tarballUrl: l.dataBase + `/apollo-data-${c.dataVersion}.tgz`,
         passwordCommand: ['/usr/bin/env', `CLANG_MODULE_CACHE_PATH=${env.CLANG_MODULE_CACHE_PATH}`, `SWIFT_MODULECACHE_PATH=${env.SWIFT_MODULECACHE_PATH}`,
